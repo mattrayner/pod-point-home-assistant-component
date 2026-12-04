@@ -3,7 +3,7 @@
 # from unittest import mock
 from datetime import timedelta
 from email.headerregistry import ContentTransferEncodingHeader
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock
 
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -100,7 +100,7 @@ async def test_coordinator_refresh_connection_error(hass, error_on_get_data):
         username="test@example.com", password="password", session=session
     )
 
-    client.async_get_pods = MagicMock(
+    client.async_get_all_pods = AsyncMock(
         side_effect=ApiConnectionError("CONNECTION_ERROR_MESSAGE")
     )
 
@@ -126,7 +126,9 @@ async def test_coordinator_refresh_auth_session_error(hass, error_on_get_data):
         username="test@example.com", password="password", session=session
     )
 
-    client.async_get_pods = MagicMock(side_effect=AuthError(401, "AUTH_ERROR_MESSAGE"))
+    client.async_get_all_pods = AsyncMock(
+        side_effect=AuthError(401, "AUTH_ERROR_MESSAGE")
+    )
 
     # Setup our data coordinator with the desired scan interval
     coordinator = PodPointDataUpdateCoordinator(
@@ -136,7 +138,7 @@ async def test_coordinator_refresh_auth_session_error(hass, error_on_get_data):
     with pytest.raises(ConfigEntryAuthFailed):
         await coordinator._async_update_data()
 
-    client.async_get_pods = MagicMock(
+    client.async_get_all_pods = AsyncMock(
         side_effect=SessionError(401, "AUTH_ERROR_MESSAGE")
     )
 
@@ -160,7 +162,9 @@ async def test_coordinator_refresh_unexpected_exception(hass, error_on_get_data)
         username="test@example.com", password="password", session=session
     )
 
-    client.async_get_pods = MagicMock(side_effect=KeyError("CONNECTION_ERROR_MESSAGE"))
+    client.async_get_all_pods = AsyncMock(
+        side_effect=KeyError("CONNECTION_ERROR_MESSAGE")
+    )
 
     # Setup our data coordinator with the desired scan interval
     coordinator = PodPointDataUpdateCoordinator(

@@ -10,6 +10,7 @@ from homeassistant.core import HomeAssistant
 import pytest
 from podpointclient.errors import (
     ApiConnectionError,
+    AuthError,
     MfaError,
     MfaInvalidCode,
     MfaRequired,
@@ -134,7 +135,7 @@ async def test_reauth_config_flow(hass, bypass_get_data):
 # (note the function parameters) to raise an Exception during
 # validation of the input config.
 @pytest.mark.asyncio
-async def test_failed_config_flow(hass, error_on_get_data):
+async def test_failed_config_flow(hass):
     """Test a failed config flow due to credential validation failure."""
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
@@ -143,9 +144,13 @@ async def test_failed_config_flow(hass, error_on_get_data):
     assert result["type"] == FlowResultType.FORM
     assert result["step_id"] == "user"
 
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], user_input=MOCK_CONFIG
-    )
+    with patch(
+        "podpointclient.client.PodPointClient.async_credentials_verified",
+        side_effect=AuthError(401, "AUTH_ERROR_MESSAGE"),
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], user_input=MOCK_CONFIG
+        )
 
     assert result["type"] == FlowResultType.FORM
     assert result["errors"] == {"base": "auth"}

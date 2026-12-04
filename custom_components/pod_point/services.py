@@ -107,7 +107,7 @@ async def handle_charge_now(
     if len(pods) == 1:
         pod = pods[0]
     else:
-        PodPointServiceException(
+        raise PodPointServiceException(
             f"Service only supports accounts with 1 Pod attached, found {len(pods)} Pods!"
         )
 
@@ -143,7 +143,7 @@ async def handle_stop_charge_now(
     if len(pods) == 1:
         pod = pods[0]
     else:
-        PodPointServiceException(
+        raise PodPointServiceException(
             f"Service only supports accounts with 1 Pod attached, found {len(pods)} Pods!"
         )
 

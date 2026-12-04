@@ -1,7 +1,7 @@
 """Test pod_point setup process."""
 
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryAuthFailed
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -50,17 +50,17 @@ async def test_setup_unload_and_reload_entry(hass, bypass_get_data):
     assert config_entry.entry_id not in hass.data[DOMAIN]
 
 
-# Test that when config is not ready, the expecting error is raised
+# Test that rejected credentials during setup ask for reauthentication
 @pytest.mark.asyncio
 async def test_setup_entry_exception(hass, error_on_get_data):
-    """Test ConfigEntryNotReady when API raises an exception during entry setup."""
+    """Test ConfigEntryAuthFailed when the API rejects us during entry setup."""
     config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
 
     config_entry.add_to_hass(hass)
     config_entry.mock_state(hass, ConfigEntryState.SETUP_IN_PROGRESS)
 
     # In this case we are testing the condition where async_setup_entry raises
-    # ConfigEntryNotReady using the `error_on_get_data` fixture which simulates
+    # ConfigEntryAuthFailed using the `error_on_get_data` fixture which simulates
     # an error.
-    with pytest.raises(ConfigEntryNotReady):
+    with pytest.raises(ConfigEntryAuthFailed):
         assert await async_setup_entry(hass, config_entry)

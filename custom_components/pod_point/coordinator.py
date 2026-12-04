@@ -27,6 +27,7 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator):
     """Class to manage fetching data from the API."""
 
     _firmware_refresh_interval = 5  # How many refreshes between a firmware update call
+    _max_charge_update_pages = 10  # Pages to try before fetching all charges instead
 
     def __init__(
         self,
@@ -105,17 +106,17 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator):
             )
 
             # Fetch a list of new charges
-            new_charges: List[Charge] = await self.__fetch_home_charges(
+            new_charges, is_full_history = await self.__fetch_home_charges(
                 all_charges=should_fetch_all_charges
             )
 
             # We will filter out any of the new charges from the existing list. This will
             # ensure any overlap is not duplicated.
             new_charge_ids: Set(int) = set([charge.id for charge in new_charges])
+            # A full history replaces what we had, so removed charges are dropped
+            previous_charges = [] if is_full_history else self.home_charges
             combined_home_charges: List[Charge] = new_charges + [
-                charge
-                for charge in self.home_charges
-                if charge.id not in new_charge_ids
+                charge for charge in previous_charges if charge.id not in new_charge_ids
             ]
 
             _LOGGER.debug(
@@ -173,6 +174,9 @@ Updated Charges: %s\nCombined Charges: %s",
 
             return self.pods  # sets coordinator.data
 
+        except UpdateFailed:
+            raise
+
         except ApiConnectionError as exception:
             if self.online is not False:
                 _LOGGER.warning("Unable to connect to Pod Point. (%s)", exception)
@@ -212,62 +216,65 @@ If this issue persists, please contact the developer."
         self.pod_dict = pod_dict
         return self.pod_dict
 
-    async def __fetch_home_charges(self, all_charges: bool = True) -> List[Charge]:
+    async def __fetch_home_charges(
+        self, all_charges: bool = True
+    ) -> Tuple[List[Charge], bool]:
         """Fetch either all charges for a user, or progressively paginate until you have the latest
-        set of charges. Filtered to only include 'home' charges"""
+        set of charges. Filtered to only include 'home' charges.
+
+        Also returns whether the list is the complete history."""
         charges: List[Charge] = []
+
+        # Fetch charges until we have the most recent ones found, should reduce load
+        # on the Pod Point servers
+        last_charge_ids: List[int] = [
+            pod.charges[0].id
+            for pod in self.pods
+            if (len(pod.charges) > 0) and pod.charges[0].id is not None
+        ]
+
+        # With no known charge to page back to, we have to fetch everything
+        if not last_charge_ids:
+            all_charges = True
+
+        page = 1
+        while not all_charges and len(last_charge_ids) > 0:
+            page_charges = await self.api.async_get_charges(
+                perpage=self.charges_perpage_update, page=page
+            )
+
+            # A charge we know about may have been removed from the account. Rather
+            # than paging through the whole history, fetch it all in one go.
+            if len(page_charges) == 0 or page >= self._max_charge_update_pages:
+                all_charges = True
+                break
+
+            # Process charges left to right, adding them to the 'back' of our charges
+            # list until we hit one of the charges we are looking for.
+            for charge in page_charges:
+                if charge.id is None:
+                    continue
+
+                charges.append(charge)
+
+                if charge.id in last_charge_ids:
+                    last_charge_ids.remove(charge.id)
+
+                    if len(last_charge_ids) == 0:
+                        break
+
+            page += 1
 
         if all_charges:
             charges = await self.api.async_get_all_charges(
                 perpage=self.charges_perpage_all
             )
-        else:
-            # Fetch charges until we have the most recent ones found, should reduce load
-            # on the Pod Point servers
-            last_charge_ids: List[int] = [
-                pod.charges[0].id
-                for pod in self.pods
-                if (len(pod.charges) > 0) and pod.charges[0].id is not None
-            ]
-            charges: List[Charge] = []
-
-            page = 1
-            while len(last_charge_ids) > 0:
-                page_charges = await self.api.async_get_charges(
-                    perpage=self.charges_perpage_update, page=page
-                )
-
-                # We should not get to a page with no charges before finding all the charges in our
-                # list. If we do then go boom. Will cause HA to show an error updating data.
-                if len(page_charges) == 0:
-                    raise Exception(
-                        f"Attempting to update charges and recieved a 0 page when we were \
-expecting more charges. Page {page}, looking for : {last_charge_ids}"
-                    )
-
-                # Process charges left to right, adding them to the 'back' of our charges
-                # list until we hit one of the charges we are looking for.
-                for charge in page_charges:
-                    if charge.id is None:
-                        continue
-
-                    if charge.id not in last_charge_ids:
-                        charges.append(charge)
-                        continue
-
-                    last_charge_ids.remove(charge.id)
-                    charges.append(charge)
-
-                    if len(last_charge_ids) == 0:
-                        break
-
-                page += 1
 
         home_charges: List[Charge] = list(
             filter(lambda charge: charge.location.home is True, charges)
         )
 
-        return home_charges
+        return (home_charges, all_charges)
 
     def __should_fetch_all_charges(self, new_pods: List[Pod]) -> bool:
         """Given a list of new pods, should we query for all charges on a users account,
@@ -296,11 +303,7 @@ expecting more charges. Page {page}, looking for : {last_charge_ids}"
         return new_pods
 
     def __pods_match(self, new_pods: List[Pod]) -> bool:
-        set1 = set((pod.id) for pod in self.pods)
-        difference = [pod for pod in new_pods if (pod.id) not in set1]
-
-        # Is there a difference in the pod IDs?
-        return len(difference) == 0
+        return {pod.id for pod in self.pods} == {pod.id for pod in new_pods}
 
     def __process_repair_notification(
         self, hass: HomeAssistant, firmware: Firmware, pod: Pod
@@ -309,16 +312,16 @@ expecting more charges. Page {page}, looking for : {last_charge_ids}"
             ir.async_create_issue(
                 hass,
                 DOMAIN,
-                "firmware_update",
+                f"firmware_update_{pod.ppid}",
                 is_fixable=False,
                 is_persistent=False,
                 learn_more_url="https://pod-point.com/electric-car-news",
-                severity="other",
+                severity=ir.IssueSeverity.WARNING,
                 translation_key="firmware_update",
                 translation_placeholders={"ppid": pod.ppid},
             )
         else:
-            ir.async_delete_issue(hass, DOMAIN, "firmware_update")
+            ir.async_delete_issue(hass, DOMAIN, f"firmware_update_{pod.ppid}")
 
     async def __async_update_pods(self) -> List[Pod]:
         # Should we get a limited set of data (subsiquent refreshes)
@@ -334,18 +337,23 @@ expecting more charges. Page {page}, looking for : {last_charge_ids}"
     ) -> Tuple[List[Pod], Dict[str, Pod]]:
         # Attempt to update our new pods with additional data from the existing pods.
         # This allows us to query less data each refresh, kinder on the Pod Point APIs.
-        if self.__pods_match(new_pods=new_pods):
-            # Created an updated list of pods combining old and new data
-            _LOGGER.debug("Combining new and old pods")
-            new_pods = self.__combine_pods(new_pods_by_id=new_pods_by_id)
-            new_pods_by_id = self.__group_pods_by_unit_id(pods=new_pods)
-        elif (
-            len(self.pods) > 0
-        ):  # Ensure that we are not re-querying if this is he first run
-            _LOGGER.debug(
-                "New pods from Pod Point do not match those saved. Performing a full data pull."
-            )
-            new_pods = await self.api.async_get_all_pods()
+        if len(self.pods) == 0:  # First run, we already have the full data
+            return (new_pods, new_pods_by_id)
+
+        if not self.__pods_match(new_pods=new_pods):
+            # Entities refer to pods by position, so they must be recreated. Keep the
+            # existing data in place until the reload has happened. An empty list is
+            # not reloaded, as there would be nothing to create entities from.
+            if new_pods and self.config_entry is not None:
+                self.hass.config_entries.async_schedule_reload(
+                    self.config_entry.entry_id
+                )
+            raise UpdateFailed("The pods on this Pod Point account have changed")
+
+        # Created an updated list of pods combining old and new data
+        _LOGGER.debug("Combining new and old pods")
+        new_pods = self.__combine_pods(new_pods_by_id=new_pods_by_id)
+        new_pods_by_id = self.__group_pods_by_unit_id(pods=new_pods)
 
         return (new_pods, new_pods_by_id)
 

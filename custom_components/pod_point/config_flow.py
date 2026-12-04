@@ -239,7 +239,7 @@ class PodPointOptionsFlowHandler(config_entries.OptionsFlow):
             vol.Required(
                 CONF_SCAN_INTERVAL,
                 default=self.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
-            ): int
+            ): vol.All(vol.Coerce(int), vol.Range(min=30))
         }
 
         platforms_schema = {
