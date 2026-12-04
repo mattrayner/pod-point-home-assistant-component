@@ -95,7 +95,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
 
     # Setup our data coordinator with the desired scan interval
     coordinator = PodPointDataUpdateCoordinator(
-        hass, client=client, scan_interval=scan_interval
+        hass, client=client, scan_interval=scan_interval, config_entry=entry
     )
 
     # Check the credentials we have and ensure that we can perform a refresh
@@ -153,8 +153,5 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Reload config entry."""
-    unloaded = await async_unload_entry(hass, entry)
-    if unloaded is False:
-        _LOGGER.error("Error unloading entry: %s", entry)
-
-    await async_setup_entry(hass, entry)
+    # Go through Home Assistant so the entry is in the right state for the first refresh
+    await hass.config_entries.async_reload(entry.entry_id)
