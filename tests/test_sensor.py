@@ -78,7 +78,7 @@ async def setup_sensors(hass) -> List[PodPointSensor]:
 async def test_sensor_creation(hass, bypass_get_data):
     """Test that the expected number of sensors is created"""
 
-    (_, sensors) = await setup_sensors(hass)
+    _, sensors = await setup_sensors(hass)
 
     assert 11 == len(sensors)
 
@@ -86,7 +86,7 @@ async def test_sensor_creation(hass, bypass_get_data):
 @pytest.mark.asyncio
 async def test_status_pod_sensor(hass, bypass_get_data):
     """Tests for pod status sensor."""
-    (_, sensors) = await setup_sensors(hass)
+    _, sensors = await setup_sensors(hass)
 
     [status, _, _, _, _, _, _, _, _, _, _] = sensors
 
@@ -131,7 +131,7 @@ async def test_status_pod_sensor(hass, bypass_get_data):
 @pytest.mark.asyncio
 async def test_total_energy_pod_sensor(hass, bypass_get_data):
     """Tests for pod total eergy sensor."""
-    (_, sensors) = await setup_sensors(hass)
+    _, sensors = await setup_sensors(hass)
 
     total_energy: PodPointTotalEnergySensor
     [_, _, total_energy, _, _, _, _, _, _, _, _] = sensors
@@ -169,7 +169,7 @@ async def test_total_energy_pod_sensor(hass, bypass_get_data):
 @pytest.mark.asyncio
 async def test_current_energy_pod_sensor(hass, bypass_get_data):
     """Tests for pod current energy sensor."""
-    (_, sensors) = await setup_sensors(hass)
+    _, sensors = await setup_sensors(hass)
 
     [_, _, _, current_energy, _, _, _, _, _, _, _] = sensors
 
@@ -194,7 +194,7 @@ async def test_current_energy_pod_sensor(hass, bypass_get_data):
 @pytest.mark.asyncio
 async def test_total_charge_time_pod_sensor(hass, bypass_get_data):
     """Tests for pod total charge time sensor."""
-    (_, sensors) = await setup_sensors(hass)
+    _, sensors = await setup_sensors(hass)
 
     [_, charge_time, _, _, _, _, _, _, _, _, _] = sensors
 
@@ -255,7 +255,7 @@ async def test_total_charge_time_pod_sensor(hass, bypass_get_data):
 @pytest.mark.asyncio
 async def test_total_cost_pod_sensor(hass, bypass_get_data):
     """Tests for pod total charge time sensor."""
-    (_, sensors) = await setup_sensors(hass)
+    _, sensors = await setup_sensors(hass)
 
     [_, _, _, _, _, _, total_cost, _, _, _, _] = sensors
 
@@ -315,7 +315,7 @@ async def test_total_cost_pod_sensor(hass, bypass_get_data):
 @pytest.mark.asyncio
 async def test_last_charge_cost_pod_sensor(hass, bypass_get_data):
     """Tests for pod total charge time sensor."""
-    (_, sensors) = await setup_sensors(hass)
+    _, sensors = await setup_sensors(hass)
 
     [_, _, _, _, _, _, _, last_charge, _, _, _] = sensors
 
@@ -358,7 +358,7 @@ async def test_last_charge_cost_pod_sensor(hass, bypass_get_data):
 @pytest.mark.asyncio
 async def test_balance_sensor(hass, bypass_get_data):
     """Tests for pod total charge time sensor."""
-    (_, sensors) = await setup_sensors(hass)
+    _, sensors = await setup_sensors(hass)
 
     [_, _, _, _, _, _, _, _, _, _, balance] = sensors
 
@@ -380,7 +380,7 @@ async def test_balance_sensor(hass, bypass_get_data):
 @pytest.mark.asyncio
 async def test_charge_mode_sensor(hass, bypass_get_data):
     """Tests for pod total charge time sensor."""
-    (_, sensors) = await setup_sensors(hass)
+    _, sensors = await setup_sensors(hass)
 
     override: PodPointChargeOverrideEntity
     [_, _, _, _, _, _, _, _, _, override, _] = sensors
@@ -411,7 +411,7 @@ async def test_charge_mode_sensor(hass, bypass_get_data):
 @pytest.mark.asyncio
 async def test_charge_override_sensor(hass, bypass_get_data):
     """Tests for pod total charge time sensor."""
-    (_, sensors) = await setup_sensors(hass)
+    _, sensors = await setup_sensors(hass)
 
     [_, _, _, _, _, _, mode, _, _, _, _] = sensors
 
@@ -428,7 +428,7 @@ async def test_charge_override_sensor(hass, bypass_get_data):
 @pytest.mark.asyncio
 async def test_charge_override_sensor(hass, bypass_get_data):
     """Tests for pod total charge time sensor."""
-    (_, sensors) = await setup_sensors(hass)
+    _, sensors = await setup_sensors(hass)
 
     [_, _, _, _, signal_strength, _, _, _, _, _, _] = sensors
 
@@ -450,7 +450,7 @@ async def test_charge_override_sensor(hass, bypass_get_data):
 @pytest.mark.asyncio
 async def test_last_message_sensor(hass, bypass_get_data):
     """Tests for pod total charge time sensor."""
-    (_, sensors) = await setup_sensors(hass)
+    _, sensors = await setup_sensors(hass)
 
     [_, _, _, _, _, last_message, _, _, _, _, _] = sensors
 

@@ -55,7 +55,7 @@ async def setup_sensors(hass) -> List[BinarySensorEntity]:
 async def test_sensor_creation(hass, bypass_get_data):
     """Test that the expected number of sensors is created"""
 
-    (_, sensors) = await setup_sensors(hass)
+    _, sensors = await setup_sensors(hass)
 
     assert 2 == len(sensors)
 
@@ -63,7 +63,7 @@ async def test_sensor_creation(hass, bypass_get_data):
 @pytest.mark.asyncio
 async def test_cloud_connection_sensor(hass, bypass_get_data):
     """Tests for pod status sensor."""
-    (_, sensors) = await setup_sensors(hass)
+    _, sensors = await setup_sensors(hass)
 
     [_, status] = sensors
 
@@ -88,7 +88,7 @@ async def test_cloud_connection_sensor(hass, bypass_get_data):
 @pytest.mark.asyncio
 async def test_cable_connection_sensor(hass, bypass_get_data):
     """Tests for pod status sensor."""
-    (_, sensors) = await setup_sensors(hass)
+    _, sensors = await setup_sensors(hass)
 
     [status, _] = sensors
 
