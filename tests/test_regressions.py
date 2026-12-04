@@ -4,10 +4,12 @@ import copy
 from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
+from homeassistant import config_entries
 from homeassistant.data_entry_flow import InvalidData
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.update_coordinator import UpdateFailed
+from podpointclient.errors import MfaError, MfaRequired
 from podpointclient.factories import ChargeFactory, FirmwareFactory, PodFactory
 from podpointclient.schedule import Schedule, ScheduleStatus
 import pytest
@@ -16,7 +18,12 @@ from pytest_homeassistant_custom_component.common import (
     async_fire_time_changed,
 )
 
-from custom_components.pod_point.const import CONF_SCAN_INTERVAL, DOMAIN
+from custom_components.pod_point.const import (
+    CONF_REFRESH_TOKEN,
+    CONF_SCAN_INTERVAL,
+    DOMAIN,
+    SERVICE_STOP_CHARGE_NOW,
+)
 from custom_components.pod_point.entity import PodPointEntity
 from custom_components.pod_point.services import (
     PodPointServiceException,
@@ -408,3 +415,77 @@ async def test_polls_without_pods(hass, bypass_get_data, freezer):
 
 def test_service_exception_is_shown_to_users():
     assert issubclass(PodPointServiceException, HomeAssistantError)
+
+
+async def set_up(hass, data=MOCK_CONFIG):
+    entry = MockConfigEntry(domain=DOMAIN, data=data, entry_id="test")
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+async def test_rotated_refresh_token_is_saved(hass, bypass_get_data):
+    """A new token is stored, unless reauthentication already replaced it"""
+    entry = await set_up(hass, {**MOCK_CONFIG, CONF_REFRESH_TOKEN: "old"})
+    save = hass.data[DOMAIN][entry.entry_id].api.auth._on_refresh_token
+
+    save("new")
+    assert entry.data[CONF_REFRESH_TOKEN] == "new"
+
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, CONF_REFRESH_TOKEN: "reauth"}
+    )
+    save("stale")
+    assert entry.data[CONF_REFRESH_TOKEN] == "reauth"
+
+
+async def test_options_change_reloads(hass, bypass_get_data):
+    entry = await set_up(hass)
+    old_coordinator = hass.data[DOMAIN][entry.entry_id]
+
+    hass.config_entries.async_update_entry(entry, options={CONF_SCAN_INTERVAL: 60})
+    await hass.async_block_till_done()
+
+    coordinator = hass.data[DOMAIN][entry.entry_id]
+    assert coordinator is not old_coordinator
+    assert coordinator.update_interval == timedelta(seconds=60)
+
+
+async def test_stop_charge_now_service(hass, bypass_get_data):
+    await set_up(hass)
+
+    with patch(
+        "podpointclient.client.PodPointClient.async_delete_charge_override",
+        return_value=True,
+    ) as delete:
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_STOP_CHARGE_NOW,
+            {"config_entry_id": "test"},
+            blocking=True,
+        )
+
+    delete.assert_called_once()
+
+
+async def test_sms_request_failure_is_logged(hass, caplog):
+    """The reason an SMS could not be requested is not lost"""
+    client = MagicMock()
+    client.async_credentials_verified = AsyncMock(side_effect=MfaRequired())
+    client.auth.async_start_mfa = AsyncMock(
+        side_effect=MfaError(400, "Verification request failed")
+    )
+
+    with patch(
+        "custom_components.pod_point.config_flow.PodPointClient", return_value=client
+    ):
+        flow = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_USER}
+        )
+        flow = await hass.config_entries.flow.async_configure(
+            flow["flow_id"], MOCK_CONFIG
+        )
+
+    assert flow["errors"] == {"base": "mfa_start"}
+    assert "Verification request failed" in caplog.text
