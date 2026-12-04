@@ -34,6 +34,7 @@ from .const import (
     DEFAULT_HTTP_DEBUG,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    MIN_SCAN_INTERVAL,
     PLATFORMS,
 )
 
@@ -94,7 +95,10 @@ class PodPointFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
         except MfaRequired:
             try:
                 await client.auth.async_start_mfa()
-            except MfaError:
+            except MfaError as exception:
+                _LOGGER.warning(
+                    "Unable to request a verification text. (%s)", exception
+                )
                 self._errors["base"] = "mfa_start"
                 return await self._show_config_form(email)
             self._mfa_client = client
@@ -238,8 +242,11 @@ class PodPointOptionsFlowHandler(config_entries.OptionsFlow):
         poll_schema = {
             vol.Required(
                 CONF_SCAN_INTERVAL,
-                default=self.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
-            ): int
+                default=max(
+                    self.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
+                    MIN_SCAN_INTERVAL,
+                ),
+            ): vol.All(vol.Coerce(int), vol.Range(min=MIN_SCAN_INTERVAL))
         }
 
         platforms_schema = {

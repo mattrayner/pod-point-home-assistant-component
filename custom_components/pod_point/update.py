@@ -71,11 +71,17 @@ class PodUpdateEntity(PodPointEntity, UpdateEntity):
     @property
     def installed_version(self) -> str | None:
         """Version installed and in use."""
+        if self.pod.firmware is None:
+            return None
+
         return self.pod.firmware.firmware_version
 
     @property
     def latest_version(self) -> str | None:
         """Latest version available for install."""
+        if self.pod.firmware is None:
+            return None
+
         return (
             f"{self.pod.firmware.firmware_version}_UPDATE_AVAILABLE"
             if self.pod.firmware.update_available
@@ -88,6 +94,9 @@ class PodUpdateEntity(PodPointEntity, UpdateEntity):
 
     def release_notes(self) -> str | None:
         """Return full release notes."""
+        if self.pod.firmware is None:
+            return None
+
         return (
             f"A firmware update is available for {self.pod.ppid}."
             "\n\nExternal updating is not supported by the PodPoint APIs,"

@@ -414,16 +414,7 @@ async def test_charging_allowed_overnight(hass, bypass_get_data, now, allowed):
     entity: PodPointEntity = await setup_entity(hass)
     entity.pod.charge_schedules = week("23:00:00", "07:00:00", 1)
 
-    class FrozenDatetime(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return now
-
-        @classmethod
-        def today(cls):
-            return now
-
-    with patch("custom_components.pod_point.entity.datetime", FrozenDatetime):
+    with patch("custom_components.pod_point.entity.dt_util.now", return_value=now):
         assert allowed is entity.charging_allowed
 
 

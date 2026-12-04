@@ -93,6 +93,9 @@ def bypass_get_data_fixture():
         "podpointclient.client.PodPointClient.async_get_all_charges",
         return_value=charges,
     ), patch(
+        "podpointclient.client.PodPointClient.async_get_charges",
+        return_value=charges,
+    ), patch(
         "podpointclient.client.PodPointClient.async_credentials_verified",
         return_value=True,
     ), patch(
@@ -117,8 +120,8 @@ def error_get_data_fixture():
     user = user_factory.build_user(USER_COMPLETE_FIXTURE)
 
     with patch(
-        "podpointclient.client.PodPointClient.async_get_pods",
-        side_effect=AuthError,
+        "podpointclient.client.PodPointClient.async_get_all_pods",
+        side_effect=AuthError(401, "AUTH_ERROR_MESSAGE"),
     ), patch(
         "podpointclient.client.PodPointClient.async_get_user",
         return_value=user,

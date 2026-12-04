@@ -215,7 +215,7 @@ async def test_total_charge_time_pod_sensor(hass, bypass_get_data):
     assert 61 == charge_time.native_value
     assert {
         "formatted": "0:01:01",
-        "long": "1 minute",
+        "long": "1 minute, 1 second",
         "raw": 61,
     } == charge_time.extra_state_attributes
 
@@ -378,7 +378,7 @@ async def test_balance_sensor(hass, bypass_get_data):
 
 
 @pytest.mark.asyncio
-async def test_charge_mode_sensor(hass, bypass_get_data):
+async def test_charge_override_sensor(hass, bypass_get_data):
     """Tests for pod total charge time sensor."""
     _, sensors = await setup_sensors(hass)
 
@@ -409,11 +409,11 @@ async def test_charge_mode_sensor(hass, bypass_get_data):
 
 
 @pytest.mark.asyncio
-async def test_charge_override_sensor(hass, bypass_get_data):
-    """Tests for pod total charge time sensor."""
+async def test_charge_mode_value_sensor(hass, bypass_get_data):
+    """Tests for pod charge mode sensor."""
     _, sensors = await setup_sensors(hass)
 
-    [_, _, _, _, _, _, mode, _, _, _, _] = sensors
+    [_, _, _, _, _, _, _, _, mode, _, _] = sensors
 
     assert "pod_point_12234_PSL-123456_charge_mode" == mode.unique_id
 
@@ -426,8 +426,8 @@ async def test_charge_override_sensor(hass, bypass_get_data):
 
 
 @pytest.mark.asyncio
-async def test_charge_override_sensor(hass, bypass_get_data):
-    """Tests for pod total charge time sensor."""
+async def test_signal_strength_sensor(hass, bypass_get_data):
+    """Tests for pod signal strength sensor."""
     _, sensors = await setup_sensors(hass)
 
     [_, _, _, _, signal_strength, _, _, _, _, _, _] = sensors

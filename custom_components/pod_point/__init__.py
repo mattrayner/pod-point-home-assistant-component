@@ -32,6 +32,7 @@ from .const import (
     DEFAULT_HTTP_DEBUG,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    MIN_SCAN_INTERVAL,
     PLATFORMS,
     STARTUP_MESSAGE,
 )
@@ -89,7 +90,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
 
     # If a scan interval is set, use that, or default
     try:
-        scan_interval = timedelta(seconds=entry.options[CONF_SCAN_INTERVAL])
+        scan_interval = timedelta(
+            seconds=max(entry.options[CONF_SCAN_INTERVAL], MIN_SCAN_INTERVAL)
+        )
     except KeyError:
         scan_interval = timedelta(seconds=DEFAULT_SCAN_INTERVAL)
 
@@ -103,6 +106,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
 
     # Given a successful inital refresh, store this coordinator for this specific config entry
     hass.data[DOMAIN][entry.entry_id] = coordinator
+
+    # Keep polling even with no entities, so a first pod is noticed
+    entry.async_on_unload(coordinator.async_add_listener(lambda: None))
 
     # Setup static image asset serving
     should_cache = False
