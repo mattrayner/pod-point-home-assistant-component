@@ -38,6 +38,7 @@ CONF_PASSWORD = "password"
 CONF_REFRESH_TOKEN = "refresh_token"
 CONF_SCAN_INTERVAL = "scan_interval"
 DEFAULT_SCAN_INTERVAL = 300
+MIN_SCAN_INTERVAL = 30
 CONF_HTTP_DEBUG = "http_debug"
 DEFAULT_HTTP_DEBUG = False
 CONF_CURRENCY = "currency"

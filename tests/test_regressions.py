@@ -1,23 +1,40 @@
 """Regression tests for coordinator, service and entity edge cases."""
 
+import copy
+from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
+from homeassistant.data_entry_flow import InvalidData
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.update_coordinator import UpdateFailed
-from podpointclient.factories import ChargeFactory, PodFactory
+from podpointclient.factories import ChargeFactory, FirmwareFactory, PodFactory
+from podpointclient.schedule import Schedule, ScheduleStatus
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.pod_point.const import DOMAIN
+from custom_components.pod_point.const import CONF_SCAN_INTERVAL, DOMAIN
+from custom_components.pod_point.entity import PodPointEntity
 from custom_components.pod_point.services import (
     PodPointServiceException,
     handle_charge_now,
     handle_stop_charge_now,
 )
-from custom_components.pod_point.sensor import PodPointSignalStrengthSensor
+from custom_components.pod_point.sensor import (
+    PodPointAccountBalanceEntity,
+    PodPointCurrentEnergySensor,
+    PodPointSignalStrengthSensor,
+)
+from custom_components.pod_point.sensor import async_setup_entry as sensor_setup
+from custom_components.pod_point.switch import PodPointChargeModeSwitch
 from custom_components.pod_point.update import UPDATE_ENTITY_TYPES, PodUpdateEntity
 
 from .const import MOCK_CONFIG
-from .fixtures import CHARGES_COMPLETE_FIXTURE, POD_COMPLETE_FIXTURE
+from .fixtures import (
+    CHARGES_COMPLETE_FIXTURE,
+    FIRMWARE_COMPLETE_FIXTURE,
+    POD_COMPLETE_FIXTURE,
+)
 from .test_coordinator import subject, subject_with_data
 
 
@@ -136,3 +153,208 @@ async def test_added_pod_reloads_entry(hass, bypass_get_data):
     assert coordinator is not old_coordinator
     assert len(coordinator.data) == 2
     assert hass.states.get("switch.psl_2_charging_allowed") is not None
+
+
+def charge(charge_id, ended=True, home=True):
+    """Build a charge from the first fixture"""
+    data = copy.deepcopy(CHARGES_COMPLETE_FIXTURE["charges"][1])
+    data["id"] = charge_id
+    data["location"]["home"] = home
+    if not ended:
+        data["ends_at"] = None
+    return ChargeFactory().build_charges({"charges": [data]})[0]
+
+
+async def refreshed(hass, history):
+    """A coordinator which has loaded the given history"""
+    coordinator = await subject(hass)
+    coordinator.api.async_get_all_pods = AsyncMock(
+        side_effect=lambda *args, **kwargs: PodFactory().build_pods(
+            {"pods": [POD_COMPLETE_FIXTURE]}
+        )
+    )
+    coordinator.api.async_get_all_charges = AsyncMock(return_value=history)
+    await coordinator.async_refresh()
+    coordinator.api.async_get_all_charges.reset_mock()
+    return coordinator
+
+
+def ids(coordinator):
+    return [each.id for each in coordinator.home_charges]
+
+
+@pytest.mark.parametrize("newest_is_home", [True, False])
+async def test_incremental_fetch_keeps_history(hass, bypass_get_data, newest_is_home):
+    """One page is enough, older charges survive and duplicates are dropped"""
+    history = [charge(i, home=newest_is_home or i != 5) for i in (5, 4, 3, 2, 1)]
+    coordinator = await refreshed(hass, history)
+    coordinator.api.async_get_charges = AsyncMock(
+        return_value=[charge(6), charge(6), history[0]]
+    )
+
+    await coordinator.async_refresh()
+
+    assert coordinator.api.async_get_charges.await_count == 1
+    coordinator.api.async_get_all_charges.assert_not_awaited()
+    assert ids(coordinator) == [6] + [5] * newest_is_home + [4, 3, 2, 1]
+
+
+async def test_incremental_fetch_reaches_open_charge(hass, bypass_get_data):
+    """Paging continues until an in progress charge has been updated"""
+    coordinator = await refreshed(hass, [charge(3), charge(2), charge(1, ended=False)])
+    coordinator.api.async_get_charges = AsyncMock(
+        side_effect=[[charge(3)], [charge(2)], [charge(1)]]
+    )
+
+    await coordinator.async_refresh()
+
+    assert coordinator.api.async_get_charges.await_count == 3
+    assert coordinator.home_charges[-1].ends_at is not None
+
+
+async def test_page_cap(hass, bypass_get_data):
+    """A missing charge stops paging at the cap"""
+    coordinator = await refreshed(hass, [charge(1)])
+    coordinator.api.async_get_charges = AsyncMock(return_value=[charge(9)])
+
+    await coordinator.async_refresh()
+
+    assert coordinator.api.async_get_charges.await_count == 10
+    coordinator.api.async_get_all_charges.assert_awaited_once()
+
+
+async def test_empty_response_keeps_history(hass, bypass_get_data):
+    """An empty response does not wipe the totals"""
+    coordinator = await refreshed(hass, [charge(2), charge(1)])
+    coordinator.api.async_get_charges = AsyncMock(return_value=[])
+    coordinator.api.async_get_all_charges.return_value = []
+
+    await coordinator.async_refresh()
+
+    assert ids(coordinator) == [2, 1]
+
+
+async def test_first_pod_reloads_entry(hass, bypass_get_data):
+    """An account which gains its first pod is reloaded"""
+    coordinator = await subject(hass)
+    coordinator.config_entry = Mock(entry_id="test")
+    coordinator.data = []
+
+    with patch.object(
+        hass.config_entries, "async_schedule_reload", MagicMock()
+    ) as reload, pytest.raises(UpdateFailed):
+        await coordinator._async_update_data()
+
+    reload.assert_called_once_with("test")
+
+
+async def test_removed_pod(hass, bypass_get_data):
+    """Going from two pods to one reloads rather than raising a KeyError"""
+    coordinator = await subject_with_data(hass)
+    coordinator.config_entry = Mock(entry_id="test")
+    other = {**POD_COMPLETE_FIXTURE, "id": 1, "unit_id": 1}
+    coordinator.pods = PodFactory().build_pods({"pods": [POD_COMPLETE_FIXTURE, other]})
+
+    with patch.object(
+        hass.config_entries, "async_schedule_reload", MagicMock()
+    ) as reload, pytest.raises(UpdateFailed) as error:
+        await coordinator._async_update_data()
+
+    reload.assert_called_once_with("test")
+    assert "have changed" in str(error.value)
+
+
+@pytest.mark.parametrize("ended", [True, False])
+async def test_current_energy_last_reset(hass, bypass_get_data, ended):
+    """The reset moves to the end of a charge once it finishes"""
+    coordinator = await subject_with_data(hass)
+    last = charge(1, ended=ended)
+    coordinator.data[0].charges = [last]
+
+    expected = last.ends_at if ended else last.starts_at - timedelta(seconds=10)
+    assert PodPointCurrentEnergySensor(coordinator, Mock(), 0).last_reset == expected
+
+
+async def test_one_balance_and_repair_issue_per_pod(hass, bypass_get_data):
+    """Two pods share a balance sensor but not firmware issues"""
+    coordinator = await subject(hass)
+    other = {**POD_COMPLETE_FIXTURE, "id": 1, "unit_id": 1, "ppid": "PSL-2"}
+    coordinator.api.async_get_all_pods = AsyncMock(
+        return_value=PodFactory().build_pods({"pods": [POD_COMPLETE_FIXTURE, other]})
+    )
+    firmware = FirmwareFactory().build_firmwares(FIRMWARE_COMPLETE_FIXTURE)
+    firmware[0].update_status.is_update_available = True
+    coordinator.api.async_get_firmware = AsyncMock(return_value=firmware)
+    await coordinator.async_refresh()
+
+    registry = ir.async_get(hass)
+    for ppid in ("PSL-123456", "PSL-2"):
+        assert registry.async_get_issue(DOMAIN, f"firmware_update_{ppid}")
+
+    hass.data[DOMAIN] = {"test": coordinator}
+    add = Mock()
+    await sensor_setup(hass, Mock(entry_id="test", options={}), add)
+    balances = [
+        each
+        for each in add.call_args.args[0]
+        if isinstance(each, PodPointAccountBalanceEntity)
+    ]
+    assert len(balances) == 1
+
+    coordinator.last_update_success = False
+    assert balances[0].available is False
+
+
+@pytest.mark.parametrize("method", ["async_turn_on", "async_turn_off"])
+async def test_rejected_charge_mode(hass, bypass_get_data, method):
+    """An unconfirmed change refreshes and raises"""
+    coordinator = await subject_with_data(hass)
+    coordinator.async_request_refresh = AsyncMock()
+    coordinator.api.async_set_charge_mode_smart = AsyncMock(return_value=False)
+    coordinator.api.async_set_charge_mode_manual = AsyncMock(return_value=False)
+    switch = PodPointChargeModeSwitch(coordinator, Mock(), 0)
+
+    with pytest.raises(HomeAssistantError):
+        await getattr(switch, method)()
+
+    coordinator.async_request_refresh.assert_awaited_once()
+
+
+async def test_rejected_stop_charge_now(hass):
+    coordinator = Mock(pods=[Mock()])
+    coordinator.api.async_delete_charge_override = AsyncMock(return_value=False)
+
+    with pytest.raises(PodPointServiceException):
+        await handle_stop_charge_now(hass, coordinator, Mock())
+
+
+async def test_scan_interval_minimum(hass, bypass_get_data):
+    """A previously saved short interval is raised to the minimum"""
+    entry = MockConfigEntry(
+        domain=DOMAIN, data=MOCK_CONFIG, options={CONF_SCAN_INTERVAL: 5}
+    )
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.data[DOMAIN][entry.entry_id].update_interval.total_seconds() == 30
+
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    assert flow["data_schema"]({})[CONF_SCAN_INTERVAL] == 30
+    with pytest.raises(InvalidData):
+        await hass.config_entries.options.async_configure(
+            flow["flow_id"], {CONF_SCAN_INTERVAL: 29}
+        )
+
+
+async def test_schedules_use_home_assistant_time_zone(hass, bypass_get_data, freezer):
+    """07:30 in London is outside a window ending at 07:00, though UTC is 06:30"""
+    await hass.config.async_set_time_zone("Europe/London")
+    freezer.move_to("2026-07-06 06:30:00+00:00")
+    coordinator = await subject_with_data(hass)
+    entity = PodPointEntity(coordinator, Mock(), 0)
+    coordinator.data[0].charge_schedules = [
+        Schedule(day, "00:00:00", day, "07:00:00", ScheduleStatus(is_active=True))
+        for day in range(1, 8)
+    ]
+
+    assert entity.charging_allowed is False

@@ -51,6 +51,7 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator):
         self.online = None
         self.firmware_refresh = 1  # Initial refresh will be a firmware refresh too, ensuring we pull firmware for all pods at startup
         self.user: User = None
+        self._newest_charge_id: int = None  # From any location, to page back to
         self.last_message_at = datetime(1970, 1, 1, 0, 0, 0, 0, pytz.UTC)
 
         super().__init__(
@@ -117,6 +118,14 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator):
             previous_charges = [] if is_full_history else self.home_charges
             combined_home_charges: List[Charge] = new_charges + [
                 charge for charge in previous_charges if charge.id not in new_charge_ids
+            ]
+            # A charge created while we were paging can be returned twice
+            seen_ids = set()
+            combined_home_charges = [
+                charge
+                for charge in combined_home_charges
+                if charge.id is None
+                or not (charge.id in seen_ids or seen_ids.add(charge.id))
             ]
 
             _LOGGER.debug(
@@ -225,44 +234,36 @@ If this issue persists, please contact the developer."
         Also returns whether the list is the complete history."""
         charges: List[Charge] = []
 
-        # Fetch charges until we have the most recent ones found, should reduce load
-        # on the Pod Point servers
-        last_charge_ids: List[int] = [
-            pod.charges[0].id
-            for pod in self.pods
-            if (len(pod.charges) > 0) and pod.charges[0].id is not None
-        ]
-
         # With no known charge to page back to, we have to fetch everything
-        if not last_charge_ids:
+        if self._newest_charge_id is None:
             all_charges = True
 
+        # Fetch charges until we reach the newest one we have seen, and any which were
+        # still in progress, to reduce load on the Pod Point servers
+        wanted_ids = {self._newest_charge_id} | {
+            charge.id
+            for charge in self.home_charges
+            if charge.ends_at is None and charge.id is not None
+        }
+
         page = 1
-        while not all_charges and len(last_charge_ids) > 0:
+        while not all_charges and wanted_ids:
+            # A charge we know about may have been removed from the account. Rather
+            # than paging through the whole history, fetch it all in one go.
+            if page > self._max_charge_update_pages:
+                all_charges = True
+                break
+
             page_charges = await self.api.async_get_charges(
                 perpage=self.charges_perpage_update, page=page
             )
 
-            # A charge we know about may have been removed from the account. Rather
-            # than paging through the whole history, fetch it all in one go.
-            if len(page_charges) == 0 or page >= self._max_charge_update_pages:
+            if len(page_charges) == 0:
                 all_charges = True
                 break
 
-            # Process charges left to right, adding them to the 'back' of our charges
-            # list until we hit one of the charges we are looking for.
-            for charge in page_charges:
-                if charge.id is None:
-                    continue
-
-                charges.append(charge)
-
-                if charge.id in last_charge_ids:
-                    last_charge_ids.remove(charge.id)
-
-                    if len(last_charge_ids) == 0:
-                        break
-
+            charges.extend(charge for charge in page_charges if charge.id is not None)
+            wanted_ids -= {charge.id for charge in page_charges}
             page += 1
 
         if all_charges:
@@ -274,7 +275,14 @@ If this issue persists, please contact the developer."
             filter(lambda charge: charge.location.home is True, charges)
         )
 
-        return (home_charges, all_charges)
+        # Charges are returned newest first
+        self._newest_charge_id = next(
+            (charge.id for charge in charges if charge.id is not None),
+            self._newest_charge_id,
+        )
+
+        # An empty response is not trusted to replace the history we already have
+        return (home_charges, all_charges and len(charges) > 0)
 
     def __should_fetch_all_charges(self, new_pods: List[Pod]) -> bool:
         """Given a list of new pods, should we query for all charges on a users account,
@@ -337,7 +345,7 @@ If this issue persists, please contact the developer."
     ) -> Tuple[List[Pod], Dict[str, Pod]]:
         # Attempt to update our new pods with additional data from the existing pods.
         # This allows us to query less data each refresh, kinder on the Pod Point APIs.
-        if len(self.pods) == 0:  # First run, we already have the full data
+        if self.data is None:  # First run, we already have the full data
             return (new_pods, new_pods_by_id)
 
         if not self.__pods_match(new_pods=new_pods):

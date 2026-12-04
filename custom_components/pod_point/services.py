@@ -5,6 +5,7 @@ import logging
 from typing import List
 
 from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import HomeAssistantError
 import homeassistant.helpers.config_validation as cv
 from podpointclient.client import PodPointClient
 from podpointclient.pod import Pod
@@ -25,7 +26,7 @@ from .coordinator import PodPointDataUpdateCoordinator
 _LOGGER: logging.Logger = logging.getLogger(__package__)
 
 
-class PodPointServiceException(Exception):
+class PodPointServiceException(HomeAssistantError):
     """Exception for Pod Point services."""
 
 
@@ -147,7 +148,8 @@ async def handle_stop_charge_now(
             f"Service only supports accounts with 1 Pod attached, found {len(pods)} Pods!"
         )
 
-    await api.async_delete_charge_override(pod=pod)
+    if not await api.async_delete_charge_override(pod=pod):
+        raise PodPointServiceException("Pod Point did not accept the request")
 
     coordinator.last_message_at = datetime.now(pytz.UTC)
     await coordinator.async_request_refresh()

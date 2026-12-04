@@ -34,6 +34,7 @@ from .const import (
     DEFAULT_HTTP_DEBUG,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    MIN_SCAN_INTERVAL,
     PLATFORMS,
 )
 
@@ -238,8 +239,11 @@ class PodPointOptionsFlowHandler(config_entries.OptionsFlow):
         poll_schema = {
             vol.Required(
                 CONF_SCAN_INTERVAL,
-                default=self.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
-            ): vol.All(vol.Coerce(int), vol.Range(min=30))
+                default=max(
+                    self.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
+                    MIN_SCAN_INTERVAL,
+                ),
+            ): vol.All(vol.Coerce(int), vol.Range(min=MIN_SCAN_INTERVAL))
         }
 
         platforms_schema = {
