@@ -4,6 +4,7 @@ from datetime import datetime
 import logging
 
 from homeassistant.components.switch import SwitchEntity
+from homeassistant.exceptions import HomeAssistantError
 from podpointclient.charge_mode import ChargeMode
 from podpointclient.client import PodPointClient
 import pytz
@@ -43,7 +44,8 @@ class PodPointChargingAllowedSwitch(PodPointEntity, SwitchEntity):
     async def async_turn_on(self, **kwargs):  # pylint: disable=unused-argument
         """Allow charging (clear schedule)"""
         api: PodPointClient = self.coordinator.api
-        await api.async_set_schedule(enabled=False, pod=self.pod)
+        if not await api.async_set_schedule(enabled=False, pod=self.pod):
+            raise HomeAssistantError("Pod Point did not accept the schedule update")
 
         self.coordinator.last_message_at = datetime.now(pytz.UTC)
         await self.coordinator.async_request_refresh()
@@ -56,7 +58,8 @@ class PodPointChargingAllowedSwitch(PodPointEntity, SwitchEntity):
         if self._override_to_on():
             return False
 
-        await api.async_set_schedule(enabled=True, pod=self.pod)
+        if not await api.async_set_schedule(enabled=True, pod=self.pod):
+            raise HomeAssistantError("Pod Point did not accept the schedule update")
 
         self.coordinator.last_message_at = datetime.now(pytz.UTC)
         await self.coordinator.async_request_refresh()

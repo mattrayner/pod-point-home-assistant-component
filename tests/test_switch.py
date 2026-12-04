@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from homeassistant.components.switch import SERVICE_TURN_OFF, SERVICE_TURN_ON
 from homeassistant.const import ATTR_ENTITY_ID
+from homeassistant.exceptions import HomeAssistantError
 from podpointclient.pod import Pod
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -99,3 +100,24 @@ async def test_charge_mode_switch(hass, bypass_get_data):
 
         pod_type = type(manual_mode_func.call_args.args[0])
         assert Pod == pod_type
+
+
+@pytest.mark.asyncio
+@pytest.mark.enable_socket
+@pytest.mark.parametrize("service", [SERVICE_TURN_ON, SERVICE_TURN_OFF])
+async def test_allow_charging_switch_rejected(hass, bypass_get_data, service):
+    """A rejected schedule update is raised to the caller"""
+    config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
+    config_entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    with patch(
+        "podpointclient.client.PodPointClient.async_set_schedule", return_value=False
+    ), pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            SWITCH,
+            service,
+            service_data={ATTR_ENTITY_ID: "switch.psl_123456_charging_allowed"},
+            blocking=True,
+        )
