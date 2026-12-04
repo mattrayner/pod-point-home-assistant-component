@@ -3,7 +3,7 @@
 # from unittest import mock
 from datetime import timedelta
 from email.headerregistry import ContentTransferEncodingHeader
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock
 
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -100,7 +100,7 @@ async def test_coordinator_refresh_connection_error(hass, error_on_get_data):
         username="test@example.com", password="password", session=session
     )
 
-    client.async_get_pods = MagicMock(
+    client.async_get_all_pods = AsyncMock(
         side_effect=ApiConnectionError("CONNECTION_ERROR_MESSAGE")
     )
 
@@ -126,7 +126,9 @@ async def test_coordinator_refresh_auth_session_error(hass, error_on_get_data):
         username="test@example.com", password="password", session=session
     )
 
-    client.async_get_pods = MagicMock(side_effect=AuthError(401, "AUTH_ERROR_MESSAGE"))
+    client.async_get_all_pods = AsyncMock(
+        side_effect=AuthError(401, "AUTH_ERROR_MESSAGE")
+    )
 
     # Setup our data coordinator with the desired scan interval
     coordinator = PodPointDataUpdateCoordinator(
@@ -136,7 +138,7 @@ async def test_coordinator_refresh_auth_session_error(hass, error_on_get_data):
     with pytest.raises(ConfigEntryAuthFailed):
         await coordinator._async_update_data()
 
-    client.async_get_pods = MagicMock(
+    client.async_get_all_pods = AsyncMock(
         side_effect=SessionError(401, "AUTH_ERROR_MESSAGE")
     )
 
@@ -160,7 +162,9 @@ async def test_coordinator_refresh_unexpected_exception(hass, error_on_get_data)
         username="test@example.com", password="password", session=session
     )
 
-    client.async_get_pods = MagicMock(side_effect=KeyError("CONNECTION_ERROR_MESSAGE"))
+    client.async_get_all_pods = AsyncMock(
+        side_effect=KeyError("CONNECTION_ERROR_MESSAGE")
+    )
 
     # Setup our data coordinator with the desired scan interval
     coordinator = PodPointDataUpdateCoordinator(
@@ -172,3 +176,23 @@ async def test_coordinator_refresh_unexpected_exception(hass, error_on_get_data)
 
 
 # TODO: Add a test for repair flow creation and cleanup
+
+
+# Pod Point can return a charge schedule with no status. podpointclient 1.7.0 treats
+# that as inactive, for both the account's pods and the user's own nested pod.
+def test_null_schedule_status_is_inactive():
+    """A null status does not crash pod or user serialisation."""
+    schedule = {**POD_COMPLETE_FIXTURE["charge_schedules"][0], "status": None}
+    pod_data = {**POD_COMPLETE_FIXTURE, "charge_schedules": [schedule]}
+
+    pod = PodFactory().build_pods({"pods": [pod_data]})[0]
+    user = UserFactory().build_user(
+        {"users": {**USER_COMPLETE_FIXTURE["users"], "unit": {"pod": pod_data}}}
+    )
+
+    for each in (pod, user.unit.pod):
+        assert each.charge_schedules[0].is_active is False
+    assert pod.dict["charge_schedules"][0]["status"] == {"is_active": False}
+    assert user.dict["unit"]["pod"]["charge_schedules"][0]["status"] == {
+        "is_active": False
+    }

@@ -66,7 +66,6 @@ async def async_setup_entry(hass, entry, async_add_devices):
         pplcccs = PodPointLastCompleteChargeCostSensor(coordinator, entry, i)
         charge_mode = PodPointChargeModeEntity(coordinator, entry, i)
         charge_override = PodPointChargeOverrideEntity(coordinator, entry, i)
-        balance = PodPointAccountBalanceEntity(coordinator, entry)
 
         sensors.append(pps)
         sensors.append(ppcts)
@@ -79,7 +78,9 @@ async def async_setup_entry(hass, entry, async_add_devices):
         sensors.append(charge_mode)
         sensors.append(charge_override)
 
-        sensors.append(balance)
+    # The balance belongs to the account, so there is only one however many pods
+    if coordinator.data:
+        sensors.append(PodPointAccountBalanceEntity(coordinator, entry))
 
     async_add_devices(sensors)
 
@@ -241,51 +242,26 @@ class PodPointSignalStrengthSensor(
     def entity_picture(self) -> str:
         return None
 
-    def __signal_strength(self) -> int:
-        has_connectivity_status = self.pod.connectivity_status is not None
-        has_evse = (
-            has_connectivity_status
-            and self.pod.connectivity_status.evses[0] is not None
-        )
-        has_connectivity_state = (
-            has_evse
-            and self.pod.connectivity_status.evses[0].connectivity_state is not None
-        )
-        has_signal_strength = (
-            has_connectivity_state
-            and self.pod.connectivity_status.evses[0].connectivity_state.signal_strength
-            is not None
-        )
+    def __connectivity_state(self):
+        status = self.pod.connectivity_status
+        if status is None or not status.evses or status.evses[0] is None:
+            return None
 
-        return (
-            self.pod.connectivity_status.evses[0].connectivity_state.signal_strength
-            if has_signal_strength
-            else 0
-        )
+        return status.evses[0].connectivity_state
+
+    def __signal_strength(self) -> int:
+        state = self.__connectivity_state()
+        if state is None or state.signal_strength is None:
+            return 0
+
+        return state.signal_strength
 
     def __connection_quality(self) -> int:
-        has_connectivity_status = self.pod.connectivity_status is not None
-        has_evse = (
-            has_connectivity_status
-            and self.pod.connectivity_status.evses[0] is not None
-        )
-        has_connectivity_state = (
-            has_evse
-            and self.pod.connectivity_status.evses[0].connectivity_state is not None
-        )
-        has_connection_quality = (
-            has_connectivity_state
-            and self.pod.connectivity_status.evses[
-                0
-            ].connectivity_state.connection_quality
-            is not None
-        )
+        state = self.__connectivity_state()
+        if state is None or state.connection_quality is None:
+            return 0
 
-        return (
-            self.pod.connectivity_status.evses[0].connectivity_state.connection_quality
-            if has_connection_quality
-            else 0
-        )
+        return state.connection_quality
 
 
 class PodPointLastMessageReceivedSensor(
@@ -437,6 +413,10 @@ class PodPointCurrentEnergySensor(PodPointTotalEnergySensor):
 
         # Get the most recent charge
         charge = self.pod.charges[0]
+        # current_kwh drops back to 0 once a charge ends, which is a new reset
+        if charge.ends_at is not None:
+            return charge.ends_at
+
         return charge.starts_at - timedelta(seconds=10)
 
     @property
@@ -699,4 +679,4 @@ class PodPointAccountBalanceEntity(CoordinatorEntity, SensorEntity):
     @property
     def available(self) -> bool:
         typed_coordinator: PodPointDataUpdateCoordinator = self.coordinator
-        return typed_coordinator.online is True
+        return super().available and typed_coordinator.online is True

@@ -13,7 +13,7 @@ from typing import Dict, List
 
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.core_config import Config
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -27,10 +27,12 @@ from .const import (
     CONF_EMAIL,
     CONF_HTTP_DEBUG,
     CONF_PASSWORD,
+    CONF_REFRESH_TOKEN,
     CONF_SCAN_INTERVAL,
     DEFAULT_HTTP_DEBUG,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    MIN_SCAN_INTERVAL,
     PLATFORMS,
     STARTUP_MESSAGE,
 )
@@ -65,19 +67,38 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
     except KeyError:
         http_debug = DEFAULT_HTTP_DEBUG
 
+    refresh_token = entry.data.get(CONF_REFRESH_TOKEN)
+
+    @callback
+    def save_refresh_token(new_token: str) -> None:
+        nonlocal refresh_token
+        # A reauthentication flow may already have replaced this client's token.
+        if entry.data.get(CONF_REFRESH_TOKEN) == refresh_token:
+            hass.config_entries.async_update_entry(
+                entry, data={**entry.data, CONF_REFRESH_TOKEN: new_token}
+            )
+            refresh_token = new_token
+
     client = PodPointClient(
-        username=email, password=password, session=session, http_debug=http_debug
+        username=email,
+        password=password,
+        session=session,
+        http_debug=http_debug,
+        refresh_token=refresh_token,
+        on_refresh_token=save_refresh_token if refresh_token else None,
     )
 
     # If a scan interval is set, use that, or default
     try:
-        scan_interval = timedelta(seconds=entry.options[CONF_SCAN_INTERVAL])
+        scan_interval = timedelta(
+            seconds=max(entry.options[CONF_SCAN_INTERVAL], MIN_SCAN_INTERVAL)
+        )
     except KeyError:
         scan_interval = timedelta(seconds=DEFAULT_SCAN_INTERVAL)
 
     # Setup our data coordinator with the desired scan interval
     coordinator = PodPointDataUpdateCoordinator(
-        hass, client=client, scan_interval=scan_interval
+        hass, client=client, scan_interval=scan_interval, config_entry=entry
     )
 
     # Check the credentials we have and ensure that we can perform a refresh
@@ -85,6 +106,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
 
     # Given a successful inital refresh, store this coordinator for this specific config entry
     hass.data[DOMAIN][entry.entry_id] = coordinator
+
+    # Keep polling even with no entities, so a first pod is noticed
+    entry.async_on_unload(coordinator.async_add_listener(lambda: None))
 
     # Setup static image asset serving
     should_cache = False
@@ -101,7 +125,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
 
     await hass.config_entries.async_forward_entry_setups(entry, coordinator.platforms)
 
-    entry.async_on_unload(entry.add_update_listener(async_reload_entry))
+    options = dict(entry.options)
+
+    async def reload_on_options_change(hass: HomeAssistant, entry: ConfigEntry) -> None:
+        if entry.options != options:
+            await async_reload_entry(hass, entry)
+
+    entry.async_on_unload(entry.add_update_listener(reload_on_options_change))
 
     # Register the services
     await async_register_services(hass)
@@ -129,8 +159,5 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Reload config entry."""
-    unloaded = await async_unload_entry(hass, entry)
-    if unloaded is False:
-        _LOGGER.error("Error unloading entry: %s", entry)
-
-    await async_setup_entry(hass, entry)
+    # Go through Home Assistant so the entry is in the right state for the first refresh
+    await hass.config_entries.async_reload(entry.entry_id)

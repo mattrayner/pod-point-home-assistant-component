@@ -4,6 +4,7 @@ from datetime import datetime
 import logging
 
 from homeassistant.components.switch import SwitchEntity
+from homeassistant.exceptions import HomeAssistantError
 from podpointclient.charge_mode import ChargeMode
 from podpointclient.client import PodPointClient
 import pytz
@@ -43,7 +44,8 @@ class PodPointChargingAllowedSwitch(PodPointEntity, SwitchEntity):
     async def async_turn_on(self, **kwargs):  # pylint: disable=unused-argument
         """Allow charging (clear schedule)"""
         api: PodPointClient = self.coordinator.api
-        await api.async_set_schedule(enabled=False, pod=self.pod)
+        if not await api.async_set_schedule(enabled=False, pod=self.pod):
+            raise HomeAssistantError("Pod Point did not accept the schedule update")
 
         self.coordinator.last_message_at = datetime.now(pytz.UTC)
         await self.coordinator.async_request_refresh()
@@ -56,7 +58,8 @@ class PodPointChargingAllowedSwitch(PodPointEntity, SwitchEntity):
         if self._override_to_on():
             return False
 
-        await api.async_set_schedule(enabled=True, pod=self.pod)
+        if not await api.async_set_schedule(enabled=True, pod=self.pod):
+            raise HomeAssistantError("Pod Point did not accept the schedule update")
 
         self.coordinator.last_message_at = datetime.now(pytz.UTC)
         await self.coordinator.async_request_refresh()
@@ -90,21 +93,25 @@ class PodPointChargeModeSwitch(PodPointEntity, SwitchEntity):
     _attr_icon = "mdi:cog"
     _attr_has_entity_name = True
 
+    async def __async_after_charge_mode_change(self, accepted: bool) -> None:
+        # Refresh even if unconfirmed, as the change may still have been made
+        self.coordinator.last_message_at = datetime.now(pytz.UTC)
+        await self.coordinator.async_request_refresh()
+
+        if not accepted:
+            raise HomeAssistantError("Pod Point did not accept the charge mode update")
+
     async def async_turn_on(self, **kwargs):  # pylint: disable=unused-argument
         """Set charge mode to smart"""
         api: PodPointClient = self.coordinator.api
-        await api.async_set_charge_mode_smart(self.pod)
-
-        self.coordinator.last_message_at = datetime.now(pytz.UTC)
-        await self.coordinator.async_request_refresh()
+        accepted = await api.async_set_charge_mode_smart(self.pod)
+        await self.__async_after_charge_mode_change(accepted)
 
     async def async_turn_off(self, **kwargs):  # pylint: disable=unused-argument
         """Set charge mode to manual"""
         api: PodPointClient = self.coordinator.api
-        await api.async_set_charge_mode_manual(self.pod)
-
-        self.coordinator.last_message_at = datetime.now(pytz.UTC)
-        await self.coordinator.async_request_refresh()
+        accepted = await api.async_set_charge_mode_manual(self.pod)
+        await self.__async_after_charge_mode_change(accepted)
 
     @property
     def unique_id(self):

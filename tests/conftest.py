@@ -19,7 +19,6 @@ from re import M
 import sys
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import aiohttp
 from podpointclient.errors import AuthError
 from podpointclient.factories import (
     ChargeFactory,
@@ -39,14 +38,6 @@ from .fixtures import (
 )
 
 pytest_plugins = "pytest_homeassistant_custom_component"
-
-
-def new(self, *args, **kwargs):
-    """Dummy init method for aiohttp.ClientSession to prevent asyncio errors during import"""
-    pass
-
-
-patch.object(aiohttp.ClientSession, "__init__", new).__enter__()
 
 
 # This fixture enables loading custom integrations in all tests.
@@ -102,6 +93,9 @@ def bypass_get_data_fixture():
         "podpointclient.client.PodPointClient.async_get_all_charges",
         return_value=charges,
     ), patch(
+        "podpointclient.client.PodPointClient.async_get_charges",
+        return_value=charges,
+    ), patch(
         "podpointclient.client.PodPointClient.async_credentials_verified",
         return_value=True,
     ), patch(
@@ -126,8 +120,8 @@ def error_get_data_fixture():
     user = user_factory.build_user(USER_COMPLETE_FIXTURE)
 
     with patch(
-        "podpointclient.client.PodPointClient.async_get_pods",
-        side_effect=AuthError,
+        "podpointclient.client.PodPointClient.async_get_all_pods",
+        side_effect=AuthError(401, "AUTH_ERROR_MESSAGE"),
     ), patch(
         "podpointclient.client.PodPointClient.async_get_user",
         return_value=user,

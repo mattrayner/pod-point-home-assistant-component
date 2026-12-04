@@ -1,4 +1,4 @@
-podpointclient==1.6.1
+podpointclient==1.7.0
 StrEnum>=0.4
 aiodiscover>=2.2.0
 scapy>=2.5

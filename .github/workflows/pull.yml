@@ -8,7 +8,7 @@ jobs:
     runs-on: "ubuntu-latest"
     name: Validate
     steps:
-        - uses: "actions/checkout@v2"
+        - uses: "actions/checkout@v4"
 
         - name: HACS validation
           uses: "hacs/action@main"
@@ -22,23 +22,23 @@ jobs:
     runs-on: "ubuntu-latest"
     name: Check style formatting
     steps:
-        - uses: "actions/checkout@v2"
-        - uses: "actions/setup-python@v1"
+        - uses: "actions/checkout@v4"
+        - uses: "actions/setup-python@v5"
           with:
-            python-version: "3.13"
-        - run: python3 -m pip install black
-        - run: black .
+            python-version: "3.14"
+        - run: python3 -m pip install "black==26.*"
+        - run: black --check .
 
   tests:
     runs-on: "ubuntu-latest"
     name: Run tests
     steps:
       - name: Check out code from GitHub
-        uses: "actions/checkout@v2"
+        uses: "actions/checkout@v4"
       - name: Setup Python
-        uses: "actions/setup-python@v1"
+        uses: "actions/setup-python@v5"
         with:
-          python-version: "3.13"
+          python-version: "3.14"
       - name: Install requirements
         run: python3 -m pip install -r requirements_test.txt -r requirements.txt
       - name: Run tests

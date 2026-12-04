@@ -1,12 +1,13 @@
 """PodPointEntity class"""
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 import logging
 from typing import Any, Dict, List
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import callback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 from podpointclient.charge_mode import ChargeMode
 from podpointclient.charge_override import ChargeOverride
 from podpointclient.pod import Pod
@@ -152,7 +153,7 @@ class PodPointEntity(CoordinatorEntity):
     @property
     def available(self) -> bool:
         typed_coordinator: PodPointDataUpdateCoordinator = self.coordinator
-        return typed_coordinator.online is True
+        return super().available and typed_coordinator.online is True
 
     @property
     def device_info(self) -> Dict[str, Any]:
@@ -196,7 +197,12 @@ class PodPointEntity(CoordinatorEntity):
         if override is not None and override.active:
             return True
 
-        weekday = datetime.today().weekday() + 1
+        weekday = dt_util.now().weekday() + 1
+
+        # Is yesterday's overnight window still running?
+        if self.__in_overnight_window(schedules, weekday):
+            return True
+
         schedule_for_day: Schedule = next(
             (schedule for schedule in schedules if schedule.start_day == weekday),
             None,
@@ -217,11 +223,15 @@ class PodPointEntity(CoordinatorEntity):
         if schedule_active is False:
             return True
 
+        # An active schedule without times cannot be evaluated, we will return False
+        if schedule_for_day.start_time is None or schedule_for_day.end_time is None:
+            return False
+
         def to_int(stringy_int):
             return int(stringy_int)
 
         start_time = list(map(to_int, schedule_for_day.start_time.split(":")))
-        start_date = datetime.now().replace(
+        start_date = dt_util.now().replace(
             hour=start_time[0], minute=start_time[1], second=start_time[2]
         )
 
@@ -230,22 +240,22 @@ class PodPointEntity(CoordinatorEntity):
         end_date = None
         if end_day < weekday:
             # roll into next week
-            end_time = end_date = datetime.now().replace(
+            end_time = end_date = dt_util.now().replace(
                 hour=end_time[0], minute=end_time[1], second=end_time[2]
             )
 
             # How many days do we add to the current date to get to the desired end day?
-            day_offset = (7 - weekday) + (end_day - 1)
+            day_offset = (7 - weekday) + end_day
             end_date = end_time + timedelta(days=day_offset)
         elif end_day > weekday:
             day_offset = end_day - weekday
 
-            end_time = end_date = datetime.now().replace(
+            end_time = end_date = dt_util.now().replace(
                 hour=end_time[0], minute=end_time[1], second=end_time[2]
             )
             end_date = end_time + timedelta(days=day_offset)
         else:
-            end_date = datetime.now().replace(
+            end_date = dt_util.now().replace(
                 hour=end_time[0], minute=end_time[1], second=end_time[2]
             )
 
@@ -253,10 +263,39 @@ class PodPointEntity(CoordinatorEntity):
         if end_date is None:
             return False
 
-        in_range = start_date <= datetime.now() <= end_date
+        in_range = start_date <= dt_util.now() <= end_date
 
         # Are we within the range for today?
         return in_range
+
+    @staticmethod
+    def __in_overnight_window(schedules: List[Schedule], weekday: int) -> bool:
+        """Is now within an active window which started yesterday and ends later?"""
+        yesterday = (weekday - 2) % 7 + 1
+        schedule: Schedule = next(
+            (schedule for schedule in schedules if schedule.start_day == yesterday),
+            None,
+        )
+
+        if (
+            schedule is None
+            or not schedule.is_active
+            or schedule.start_time is None
+            or schedule.end_time is None
+            or schedule.end_day is None
+            or schedule.end_day == schedule.start_day
+        ):
+            return False
+
+        hour, minute, second = map(int, schedule.end_time.split(":"))
+        now = dt_util.now()
+        # The window started yesterday, so one day of its length has already passed
+        days_left = (schedule.end_day - schedule.start_day) % 7 - 1
+        end_date = now.replace(hour=hour, minute=minute, second=second) + timedelta(
+            days=days_left
+        )
+
+        return now <= end_date
 
     @property
     def unit_id(self) -> int:
@@ -389,7 +428,7 @@ class PodPointEntity(CoordinatorEntity):
 
         strings = []
         for period_name, period_seconds in periods:
-            if seconds > period_seconds:
+            if seconds >= period_seconds:
                 period_value, seconds = divmod(seconds, period_seconds)
                 has_s = "s" if period_value > 1 else ""
                 strings.append(f"{period_value} {period_name}{has_s}")

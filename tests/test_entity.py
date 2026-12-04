@@ -378,3 +378,55 @@ async def test_compare_state(hass, bypass_get_data):
     assert ATTR_STATE_OUT_OF_SERVICE == entity.compare_state(
         ATTR_STATE_OUT_OF_SERVICE, ATTR_STATE_AVAILABLE
     )
+
+
+def week(start_time, end_time, day_offset, is_active=True):
+    """Seven schedules sharing the same window"""
+    return [
+        Schedule(
+            day,
+            start_time,
+            (day - 1 + day_offset) % 7 + 1,
+            end_time,
+            ScheduleStatus(is_active=is_active),
+        )
+        for day in range(1, 8)
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "now,allowed",
+    [
+        # Monday, so the previous day's window wraps round from Sunday
+        (datetime(2026, 12, 7, 3, 0), True),
+        (datetime(2026, 12, 7, 12, 0), False),
+        (datetime(2026, 12, 7, 23, 30), True),
+        # Sunday night, the window ends on Monday
+        (datetime(2026, 12, 6, 23, 30), True),
+        # Midweek
+        (datetime(2026, 12, 9, 3, 0), True),
+        (datetime(2026, 12, 9, 7, 0, 1), False),
+    ],
+)
+async def test_charging_allowed_overnight(hass, bypass_get_data, now, allowed):
+    """The previous day's overnight window carries into today"""
+    entity: PodPointEntity = await setup_entity(hass)
+    entity.pod.charge_schedules = week("23:00:00", "07:00:00", 1)
+
+    with patch("custom_components.pod_point.entity.dt_util.now", return_value=now):
+        assert allowed is entity.charging_allowed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "start_time,end_time", [(None, "07:00:00"), ("23:00:00", None), (None, None)]
+)
+async def test_charging_allowed_missing_times(
+    hass, bypass_get_data, start_time, end_time
+):
+    """An active schedule without times does not crash"""
+    entity: PodPointEntity = await setup_entity(hass)
+    entity.pod.charge_schedules = week(start_time, end_time, 1)
+
+    assert False is entity.charging_allowed
