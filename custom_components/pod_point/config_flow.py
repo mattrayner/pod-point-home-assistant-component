@@ -162,9 +162,12 @@ class PodPointFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
         if refresh_token:
             data[CONF_REFRESH_TOKEN] = refresh_token
         if self.source == config_entries.SOURCE_REAUTH:
-            return self.async_update_reload_and_abort(
-                self._get_reauth_entry(), data=data
-            )
+            # Reload explicitly: the entry's update listener only reloads on
+            # options changes, so that saving a refresh token does not reload.
+            entry = self._get_reauth_entry()
+            self.hass.config_entries.async_update_entry(entry, data=data)
+            self.hass.config_entries.async_schedule_reload(entry.entry_id)
+            return self.async_abort(reason="reauth_successful")
         await self.async_set_unique_id(client.email.lower())
         self._abort_if_unique_id_configured()
         return self.async_create_entry(title=client.email, data=data)
