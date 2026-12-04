@@ -8,7 +8,12 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers.service_info import dhcp
 from homeassistant.core import HomeAssistant
 import pytest
-from podpointclient.errors import MfaInvalidCode, MfaRequired
+from podpointclient.errors import (
+    ApiConnectionError,
+    MfaError,
+    MfaInvalidCode,
+    MfaRequired,
+)
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.pod_point.const import (
@@ -254,15 +259,23 @@ async def test_sms_config_flow(hass, reauth):
     )
     client.auth.refresh_token = "new-token"
 
-    with patch("custom_components.pod_point.config_flow.PodPointClient", return_value=client):
-        flow = await hass.config_entries.flow.async_configure(flow["flow_id"], MOCK_CONFIG)
+    with patch(
+        "custom_components.pod_point.config_flow.PodPointClient", return_value=client
+    ):
+        flow = await hass.config_entries.flow.async_configure(
+            flow["flow_id"], MOCK_CONFIG
+        )
         assert flow["step_id"] == "mfa"
         client.auth.async_start_mfa.assert_awaited_once()
 
-        flow = await hass.config_entries.flow.async_configure(flow["flow_id"], {"code": "000000"})
+        flow = await hass.config_entries.flow.async_configure(
+            flow["flow_id"], {"code": "000000"}
+        )
         assert flow["errors"] == {"base": "mfa_code"}
 
-        flow = await hass.config_entries.flow.async_configure(flow["flow_id"], {"code": "012345"})
+        flow = await hass.config_entries.flow.async_configure(
+            flow["flow_id"], {"code": "012345"}
+        )
         client.auth.async_complete_mfa.assert_awaited_with("012345")
 
     expected = {**MOCK_CONFIG, CONF_REFRESH_TOKEN: "new-token"}
@@ -272,3 +285,62 @@ async def test_sms_config_flow(hass, reauth):
     else:
         assert flow["type"] == FlowResultType.CREATE_ENTRY
         assert flow["data"] == expected
+
+
+@pytest.mark.parametrize(
+    "exception,error",
+    [
+        (MfaError(200, "Expected exactly one enrolled SMS factor"), "mfa_unsupported"),
+        (ApiConnectionError("offline"), "cannot_connect"),
+    ],
+)
+async def test_password_sign_in_errors(hass, exception, error):
+    """Errors during password sign-in are reported on the login form."""
+    flow = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+
+    with patch(
+        "podpointclient.client.PodPointClient.async_credentials_verified",
+        side_effect=exception,
+    ):
+        flow = await hass.config_entries.flow.async_configure(
+            flow["flow_id"], MOCK_CONFIG
+        )
+
+    assert flow["step_id"] == "user"
+    assert flow["errors"] == {"base": error}
+
+
+@pytest.mark.parametrize(
+    "exception,error",
+    [
+        (ApiConnectionError("offline"), "cannot_connect"),
+        (RuntimeError("boom"), "mfa_failed"),
+    ],
+)
+async def test_sms_completion_errors(hass, caplog, exception, error):
+    """Failures completing the SMS challenge are reported and logged."""
+    flow = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+
+    client = MagicMock()
+    client.email = MOCK_CONFIG["email"]
+    client.async_credentials_verified = AsyncMock(side_effect=MfaRequired())
+    client.auth.async_start_mfa = AsyncMock()
+    client.auth.async_complete_mfa = AsyncMock(side_effect=exception)
+
+    with patch(
+        "custom_components.pod_point.config_flow.PodPointClient", return_value=client
+    ):
+        flow = await hass.config_entries.flow.async_configure(
+            flow["flow_id"], MOCK_CONFIG
+        )
+        flow = await hass.config_entries.flow.async_configure(
+            flow["flow_id"], {"code": "012345"}
+        )
+
+    assert flow["step_id"] == "user"
+    assert flow["errors"] == {"base": error}
+    assert str(exception) in caplog.text

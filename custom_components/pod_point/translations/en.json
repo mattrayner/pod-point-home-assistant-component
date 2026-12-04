@@ -29,6 +29,8 @@
             "mfa_start": "Could not send a verification text. Check that SMS verification is set up in Pod Point and try again.",
             "mfa_code": "The verification code was incorrect. Try again.",
             "mfa_failed": "Two-step sign-in could not be completed. Sign in again to request a new code.",
+            "mfa_unsupported": "This account's two-step verification is not supported. Only a single SMS factor can be used.",
+            "cannot_connect": "Unable to connect to Pod Point. Please try again later.",
             "session": "Unable to create a user session. Please try again later."
         },
         "abort": {

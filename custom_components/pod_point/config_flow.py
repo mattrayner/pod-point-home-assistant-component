@@ -9,9 +9,18 @@ from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.device_registry import format_mac
-from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
+from homeassistant.helpers.selector import (
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
 from podpointclient.client import PodPointClient
-from podpointclient.errors import MfaError, MfaInvalidCode, MfaRequired
+from podpointclient.errors import (
+    ApiConnectionError,
+    MfaError,
+    MfaInvalidCode,
+    MfaRequired,
+)
 import voluptuous as vol
 
 from .const import (
@@ -90,6 +99,12 @@ class PodPointFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
                 return await self._show_config_form(email)
             self._mfa_client = client
             return await self.async_step_mfa()
+        except MfaError:
+            self._errors["base"] = "mfa_unsupported"
+            return await self._show_config_form(email)
+        except ApiConnectionError:
+            self._errors["base"] = "cannot_connect"
+            return await self._show_config_form(email)
         except Exception:  # pylint: disable=broad-except
             valid = False
 
@@ -106,6 +121,7 @@ class PodPointFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="mfa_expired")
 
         errors = {}
+        failure = "mfa_failed"
         if user_input is not None:
             try:
                 if await client.auth.async_complete_mfa(user_input["code"].strip()):
@@ -116,21 +132,26 @@ class PodPointFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
                         )
             except MfaInvalidCode:
                 errors["base"] = "mfa_code"
+            except ApiConnectionError as exception:
+                _LOGGER.warning("Unable to connect to Pod Point. (%s)", exception)
+                failure = "cannot_connect"
             except Exception:  # pylint: disable=broad-except
-                pass
+                _LOGGER.exception("Two-step verification could not be completed")
 
             if not errors:
                 self._mfa_client = None
-                self._errors["base"] = "mfa_failed"
+                self._errors["base"] = failure
                 return await self._show_config_form(client.email)
 
         return self.async_show_form(
             step_id="mfa",
-            data_schema=vol.Schema({
-                vol.Required("code"): TextSelector(
-                    TextSelectorConfig(type=TextSelectorType.PASSWORD)
-                )
-            }),
+            data_schema=vol.Schema(
+                {
+                    vol.Required("code"): TextSelector(
+                        TextSelectorConfig(type=TextSelectorType.PASSWORD)
+                    )
+                }
+            ),
             errors=errors,
         )
 
