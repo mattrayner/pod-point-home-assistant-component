@@ -96,20 +96,47 @@ async def test_cable_connection_sensor(hass, bypass_get_data):
     assert "pod_point_12234_PSL-123456_cable_status" == status.unique_id
     assert "Cable Status" == status.name
 
-    status.extra_attrs[ATTR_STATE] = "charging"
+    [door_a] = status.pod.statuses
+
+    for key_name, plugged_in in (
+        ("charging", True),
+        ("suspended-ev", True),
+        ("suspended-evse", True),
+        ("available", False),
+        ("out-of-service", False),
+        ("foo", False),
+    ):
+        door_a.key_name = key_name
+        assert status.is_on is plugged_in, key_name
+
+    # A pending command changes the derived state, not the plug state.
+    door_a.key_name = "charging"
+    status.extra_attrs[ATTR_STATE] = "pending"
     assert status.is_on is True
 
-    status.extra_attrs[ATTR_STATE] = "available"
-    assert status.is_on is False
 
-    status.extra_attrs[ATTR_STATE] = "connected-waiting-for-schedule"
+@pytest.mark.asyncio
+async def test_cable_connection_sensor_availability(hass, bypass_get_data):
+    """The cable sensor is unavailable only while the pod reports itself offline."""
+    _, sensors = await setup_sensors(hass)
+
+    [status, _] = sensors
+
+    status.pod.connectivity_status = ConnectivityStatus(
+        CONNECTIVITY_STATUS_COMPLETE_FIXTURE
+    )
+    assert status.available is True
+
+    status.pod.connectivity_status.evses[0].connectivity_state.connectivity_status = (
+        "OFFLINE"
+    )
+    assert status.available is False
     assert status.is_on is True
 
-    status.extra_attrs[ATTR_STATE] = "suspended-evse"
+    # No connectivity status yet: fall back to the pod's own statuses.
+    status.pod.connectivity_status = None
+    assert status.available is True
     assert status.is_on is True
 
-    status.extra_attrs[ATTR_STATE] = "suspended-ev"
-    assert status.is_on is True
-
-    status.extra_attrs[ATTR_STATE] = "foo"
-    assert status.is_on is False
+    status.coordinator.online = False
+    assert status.available is False

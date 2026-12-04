@@ -156,12 +156,13 @@ async def test_total_energy_pod_sensor(hass, bypass_get_data):
     assert SensorStateClass.TOTAL_INCREASING == total_energy.state_class
     assert 0.0 == total_energy.native_value
     assert UnitOfEnergy.KILO_WATT_HOUR == total_energy.native_unit_of_measurement
-    assert "mdi:lightning-bolt-outline" == total_energy.icon
-    assert False == total_energy.is_on
-
-    total_energy.extra_attrs[ATTR_STATE] = "charging"
     assert "mdi:lightning-bolt" == total_energy.icon
-    assert True == total_energy.is_on
+    assert True is total_energy.is_on
+
+    for pod_status in total_energy.pod.statuses:
+        pod_status.key_name = "available"
+    assert "mdi:lightning-bolt-outline" == total_energy.icon
+    assert False is total_energy.is_on
 
     assert total_energy.options is None
 
@@ -185,7 +186,8 @@ async def test_current_energy_pod_sensor(hass, bypass_get_data):
     assert 0.0 == current_energy.native_value
     assert "mdi:car-electric" == current_energy.icon
 
-    current_energy.extra_state_attributes[ATTR_STATE] = "foo"
+    for pod_status in current_energy.pod.statuses:
+        pod_status.key_name = "foo"
     assert "mdi:car" == current_energy.icon
 
     assert current_energy.options is None

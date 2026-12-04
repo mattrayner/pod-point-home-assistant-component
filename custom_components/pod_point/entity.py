@@ -29,6 +29,7 @@ from .const import (
     ATTRIBUTION,
     DOMAIN,
     NAME,
+    VEHICLE_CONNECTED_STATES,
 )
 from .coordinator import PodPointDataUpdateCoordinator
 
@@ -338,13 +339,23 @@ class PodPointEntity(CoordinatorEntity):
         return self.__pod_image(self.model)
 
     @property
-    def connected(self) -> bool | None:
-        """Return True if pod is connected to a vehicle, None (unknown) if it is offline."""
-        if not self.online:
-            return None
+    def connected(self) -> bool:
+        """Return True if pod is connected to a vehicle.
+
+        Read from the pod's own statuses, so a pending command doesn't read as unplugged.
+        """
         return any(
-            status.key_name in {ATTR_STATE_CHARGING, ATTR_STATE_SUSPENDED_EV}
-            for status in self.pod.statuses
+            status.key_name in VEHICLE_CONNECTED_STATES for status in self.pod.statuses
+        )
+
+    @property
+    def offline(self) -> bool:
+        """Return True if the pod reports itself as not online."""
+        if self.pod is None or self.pod.connectivity_status is None:
+            return False
+        return (
+            self.pod.connectivity_status.connectivity_status
+            != ATTR_CONNECTION_STATE_ONLINE
         )
 
     @property
