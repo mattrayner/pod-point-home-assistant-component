@@ -489,3 +489,17 @@ async def test_sms_request_failure_is_logged(hass, caplog):
 
     assert flow["errors"] == {"base": "mfa_start"}
     assert "Verification request failed" in caplog.text
+
+
+@pytest.mark.parametrize("latest_ended,expected", [(True, 0), (False, 5.0)])
+async def test_current_energy_from_latest_charge(
+    hass, bypass_get_data, latest_ended, expected
+):
+    """A stale open charge does not set the current energy"""
+    latest = charge(2, ended=latest_ended)
+    latest.kwh_used = 5.0
+    stale = charge(1, ended=False)
+    stale.kwh_used = 9.0
+    coordinator = await refreshed(hass, [latest, stale])
+
+    assert coordinator.data[0].current_kwh == expected

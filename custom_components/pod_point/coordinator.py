@@ -174,7 +174,8 @@ Updated Charges: %s\nCombined Charges: %s",
                     ):
                         last_completed_charges_dict[pod.unit_id] = charge
                         setattr(pod, "last_charge_cost", charge.energy_cost)
-                else:
+                elif len(pod.charges) == 1:
+                    # Only the latest charge can be current, older open ones are stale
                     pod.current_kwh = charge.kwh_used
 
             self.pods = list(new_pods_by_id.values())
