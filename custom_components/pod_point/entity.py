@@ -197,6 +197,11 @@ class PodPointEntity(CoordinatorEntity):
             return True
 
         weekday = datetime.today().weekday() + 1
+
+        # Is yesterday's overnight window still running?
+        if self.__in_overnight_window(schedules, weekday):
+            return True
+
         schedule_for_day: Schedule = next(
             (schedule for schedule in schedules if schedule.start_day == weekday),
             None,
@@ -217,6 +222,10 @@ class PodPointEntity(CoordinatorEntity):
         if schedule_active is False:
             return True
 
+        # An active schedule without times cannot be evaluated, we will return False
+        if schedule_for_day.start_time is None or schedule_for_day.end_time is None:
+            return False
+
         def to_int(stringy_int):
             return int(stringy_int)
 
@@ -235,7 +244,7 @@ class PodPointEntity(CoordinatorEntity):
             )
 
             # How many days do we add to the current date to get to the desired end day?
-            day_offset = (7 - weekday) + (end_day - 1)
+            day_offset = (7 - weekday) + end_day
             end_date = end_time + timedelta(days=day_offset)
         elif end_day > weekday:
             day_offset = end_day - weekday
@@ -257,6 +266,35 @@ class PodPointEntity(CoordinatorEntity):
 
         # Are we within the range for today?
         return in_range
+
+    @staticmethod
+    def __in_overnight_window(schedules: List[Schedule], weekday: int) -> bool:
+        """Is now within an active window which started yesterday and ends later?"""
+        yesterday = (weekday - 2) % 7 + 1
+        schedule: Schedule = next(
+            (schedule for schedule in schedules if schedule.start_day == yesterday),
+            None,
+        )
+
+        if (
+            schedule is None
+            or not schedule.is_active
+            or schedule.start_time is None
+            or schedule.end_time is None
+            or schedule.end_day is None
+            or schedule.end_day == schedule.start_day
+        ):
+            return False
+
+        hour, minute, second = map(int, schedule.end_time.split(":"))
+        now = datetime.now()
+        # The window started yesterday, so one day of its length has already passed
+        days_left = (schedule.end_day - schedule.start_day) % 7 - 1
+        end_date = now.replace(hour=hour, minute=minute, second=second) + timedelta(
+            days=days_left
+        )
+
+        return now <= end_date
 
     @property
     def unit_id(self) -> int:
