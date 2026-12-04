@@ -12,8 +12,7 @@
 
 _Unofficial component to integrate with [Pod Point][pod_point_web] Solo/Solo 3 charging points._
 
-> **NOTE:** PodPoint have made changes to their authentication system in June 2023 which may result in existing connections reporting Invalid Credentials, and users being unable to log in again with their existing password. 
-> This can be fixed by going to https://charge.pod-point.com/login and reseting your password, and then re-authenticate with the integration.
+> If SMS two-step verification is enabled on your Pod Point account, Home Assistant prompts for the texted code during setup and reauthentication. See [SMS two-factor sign-in](#sms-two-factor-sign-in).
 
 **This component will set up the following platforms and services.**
 
@@ -102,6 +101,27 @@ Once you have installed either manually or via HACS, restart your home assistant
 ### Auto-discovered Pods
 
 Pods are auto-discovered based on their DHCP host and client MAC address. Any device who's host starts with 'podpoint-*' whilst having a MAC address assigned to Espressif will trigger the auto-discovery feature.
+
+### SMS two-factor sign-in
+
+If SMS two-step verification is enabled on your Pod Point account:
+
+1. Enter your email and password as normal. Pod Point sends a code to your phone by text.
+2. Enter the code in the next step. An incorrect code can be retried.
+
+Home Assistant stores a refresh token so you are not asked for a code on every restart. If Pod Point stops accepting it, you will be asked to re-authenticate. Only accounts with a single SMS factor are supported.
+
+## Charging Allowed switch
+
+Turning the switch off enables a charging schedule on your pod, and turning it on disables that schedule. A schedule is the window during which charging **is** allowed.
+
+The start and end times of your pod's first existing schedule (including overnight windows such as 23:00 to 07:00) are kept, and applied to all seven days. This means:
+
+* Turning the switch off only blocks charging **outside** that window. During the window charging is still allowed, and the switch will show as on again.
+* If your pod has no schedule times, a window of 00:00:00 to 00:00:01 is used, which blocks charging for all but one second a day.
+* Different times on different days are replaced by those of the first schedule.
+
+To block charging at all times, change the schedule times in the Pod Point app, or check them before relying on the switch in an automation.
 
 ## Statuses
 

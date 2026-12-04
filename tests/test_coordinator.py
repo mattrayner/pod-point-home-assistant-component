@@ -172,3 +172,23 @@ async def test_coordinator_refresh_unexpected_exception(hass, error_on_get_data)
 
 
 # TODO: Add a test for repair flow creation and cleanup
+
+
+# Pod Point can return a charge schedule with no status. podpointclient 1.7.0 treats
+# that as inactive, for both the account's pods and the user's own nested pod.
+def test_null_schedule_status_is_inactive():
+    """A null status does not crash pod or user serialisation."""
+    schedule = {**POD_COMPLETE_FIXTURE["charge_schedules"][0], "status": None}
+    pod_data = {**POD_COMPLETE_FIXTURE, "charge_schedules": [schedule]}
+
+    pod = PodFactory().build_pods({"pods": [pod_data]})[0]
+    user = UserFactory().build_user(
+        {"users": {**USER_COMPLETE_FIXTURE["users"], "unit": {"pod": pod_data}}}
+    )
+
+    for each in (pod, user.unit.pod):
+        assert each.charge_schedules[0].is_active is False
+    assert pod.dict["charge_schedules"][0]["status"] == {"is_active": False}
+    assert user.dict["unit"]["pod"]["charge_schedules"][0]["status"] == {
+        "is_active": False
+    }

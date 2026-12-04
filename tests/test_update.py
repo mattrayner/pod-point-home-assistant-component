@@ -66,7 +66,7 @@ async def setup_updates(hass) -> List[PodUpdateEntity]:
 @pytest.mark.asyncio
 async def test_update_sensor(hass, bypass_get_data):
     """Tests for pod updates sensor."""
-    (_, updates) = await setup_updates(hass)
+    _, updates = await setup_updates(hass)
 
     [update] = updates
 

@@ -19,7 +19,6 @@ from re import M
 import sys
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import aiohttp
 from podpointclient.errors import AuthError
 from podpointclient.factories import (
     ChargeFactory,
@@ -39,14 +38,6 @@ from .fixtures import (
 )
 
 pytest_plugins = "pytest_homeassistant_custom_component"
-
-
-def new(self, *args, **kwargs):
-    """Dummy init method for aiohttp.ClientSession to prevent asyncio errors during import"""
-    pass
-
-
-patch.object(aiohttp.ClientSession, "__init__", new).__enter__()
 
 
 # This fixture enables loading custom integrations in all tests.
