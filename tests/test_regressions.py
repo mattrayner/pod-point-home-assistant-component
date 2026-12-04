@@ -11,7 +11,10 @@ from homeassistant.helpers.update_coordinator import UpdateFailed
 from podpointclient.factories import ChargeFactory, FirmwareFactory, PodFactory
 from podpointclient.schedule import Schedule, ScheduleStatus
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
 
 from custom_components.pod_point.const import CONF_SCAN_INTERVAL, DOMAIN
 from custom_components.pod_point.entity import PodPointEntity
@@ -201,7 +204,9 @@ async def test_incremental_fetch_keeps_history(hass, bypass_get_data, newest_is_
 
 async def test_incremental_fetch_reaches_open_charge(hass, bypass_get_data):
     """Paging continues until an in progress charge has been updated"""
-    coordinator = await refreshed(hass, [charge(3), charge(2), charge(1, ended=False)])
+    other_pod = charge(1, ended=False)
+    other_pod.pod.id = 1
+    coordinator = await refreshed(hass, [charge(3), charge(2), other_pod])
     coordinator.api.async_get_charges = AsyncMock(
         side_effect=[[charge(3)], [charge(2)], [charge(1)]]
     )
@@ -358,3 +363,48 @@ async def test_schedules_use_home_assistant_time_zone(hass, bypass_get_data, fre
     ]
 
     assert entity.charging_allowed is False
+
+
+async def test_stale_open_charge_ignored(hass, bypass_get_data):
+    """An old unfinished charge does not force deep paging"""
+    coordinator = await refreshed(hass, [charge(2), charge(1, ended=False)])
+    coordinator.api.async_get_charges = AsyncMock(return_value=[charge(2)])
+
+    await coordinator.async_refresh()
+
+    assert coordinator.api.async_get_charges.await_count == 1
+
+
+async def test_failed_refresh_keeps_paging_anchor(hass, bypass_get_data):
+    """Charges from a failed refresh are fetched again"""
+    coordinator = await refreshed(hass, [charge(1)])
+    broken = charge(3)
+    broken.kwh_used = None
+    coordinator.api.async_get_charges = AsyncMock(side_effect=[[broken], [charge(1)]])
+
+    await coordinator.async_refresh()
+
+    assert coordinator.last_update_success is False
+    assert coordinator._newest_charge_id == 1
+
+
+async def test_polls_without_pods(hass, bypass_get_data, freezer):
+    """With no pods there are no entities, but polling continues"""
+    entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG)
+    entry.add_to_hass(hass)
+    with patch(
+        "podpointclient.client.PodPointClient.async_get_all_pods", return_value=[]
+    ) as pods:
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        pods.reset_mock()
+
+        freezer.tick(timedelta(seconds=301))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+
+    pods.assert_called()
+
+
+def test_service_exception_is_shown_to_users():
+    assert issubclass(PodPointServiceException, HomeAssistantError)

@@ -95,7 +95,10 @@ class PodPointFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
         except MfaRequired:
             try:
                 await client.auth.async_start_mfa()
-            except MfaError:
+            except MfaError as exception:
+                _LOGGER.warning(
+                    "Unable to request a verification text. (%s)", exception
+                )
                 self._errors["base"] = "mfa_start"
                 return await self._show_config_form(email)
             self._mfa_client = client

@@ -107,9 +107,11 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator):
             )
 
             # Fetch a list of new charges
-            new_charges, is_full_history = await self.__fetch_home_charges(
-                all_charges=should_fetch_all_charges
-            )
+            (
+                new_charges,
+                is_full_history,
+                newest_charge_id,
+            ) = await self.__fetch_home_charges(all_charges=should_fetch_all_charges)
 
             # We will filter out any of the new charges from the existing list. This will
             # ensure any overlap is not duplicated.
@@ -176,6 +178,8 @@ Updated Charges: %s\nCombined Charges: %s",
                     pod.current_kwh = charge.kwh_used
 
             self.pods = list(new_pods_by_id.values())
+            # Only move on once the refresh has succeeded, so nothing is skipped
+            self._newest_charge_id = newest_charge_id
 
             if self.online is False:
                 _LOGGER.info("Connection to Pod Point re-established.")
@@ -227,11 +231,12 @@ If this issue persists, please contact the developer."
 
     async def __fetch_home_charges(
         self, all_charges: bool = True
-    ) -> Tuple[List[Charge], bool]:
+    ) -> Tuple[List[Charge], bool, int]:
         """Fetch either all charges for a user, or progressively paginate until you have the latest
         set of charges. Filtered to only include 'home' charges.
 
-        Also returns whether the list is the complete history."""
+        Also returns whether the list is the complete history, and the newest charge id.
+        """
         charges: List[Charge] = []
 
         # With no known charge to page back to, we have to fetch everything
@@ -240,9 +245,13 @@ If this issue persists, please contact the developer."
 
         # Fetch charges until we reach the newest one we have seen, and any which were
         # still in progress, to reduce load on the Pod Point servers
+        # An open charge which is not the latest for its pod is stale, and ignored
+        latest_by_pod = {}
+        for charge in self.home_charges:
+            latest_by_pod.setdefault(charge.pod.id, charge)
         wanted_ids = {self._newest_charge_id} | {
             charge.id
-            for charge in self.home_charges
+            for charge in latest_by_pod.values()
             if charge.ends_at is None and charge.id is not None
         }
 
@@ -276,13 +285,13 @@ If this issue persists, please contact the developer."
         )
 
         # Charges are returned newest first
-        self._newest_charge_id = next(
+        newest_charge_id = next(
             (charge.id for charge in charges if charge.id is not None),
             self._newest_charge_id,
         )
 
         # An empty response is not trusted to replace the history we already have
-        return (home_charges, all_charges and len(charges) > 0)
+        return (home_charges, all_charges and len(charges) > 0, newest_charge_id)
 
     def __should_fetch_all_charges(self, new_pods: List[Pod]) -> bool:
         """Given a list of new pods, should we query for all charges on a users account,

@@ -107,6 +107,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
     # Given a successful inital refresh, store this coordinator for this specific config entry
     hass.data[DOMAIN][entry.entry_id] = coordinator
 
+    # Keep polling even with no entities, so a first pod is noticed
+    entry.async_on_unload(coordinator.async_add_listener(lambda: None))
+
     # Setup static image asset serving
     should_cache = False
     files_path = Path(__file__).parent / "static"
