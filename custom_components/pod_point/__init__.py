@@ -8,6 +8,7 @@ https://github.com/mattrayner/pod-point-home-assistant-component
 from datetime import timedelta
 import logging
 from pathlib import Path
+from typing import Dict, List
 
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant, callback
@@ -15,6 +16,7 @@ from homeassistant.helpers import config_validation as cv, device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 from podpointclient.client import PodPointClient
+from podpointclient.pod import Pod
 
 from .const import (
     APP_IMAGE_URL_BASE,
@@ -35,6 +37,10 @@ from .services import async_register_services
 _LOGGER: logging.Logger = logging.getLogger(__package__)
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+# Refreshes in a row a pod must be missing from before its device is removed
+STALE_REFRESHES = 3
+ABSENCES = f"{DOMAIN}_absences"
 
 # pylint: disable=unused-argument
 
@@ -97,6 +103,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: PodPointConfigEntry) -> 
         scan_interval=timedelta(seconds=DEFAULT_SCAN_INTERVAL),
         config_entry=entry,
     )
+    # Kept outside the coordinator, so counting carries on across reloads
+    coordinator.absences = hass.data.setdefault(ABSENCES, {}).setdefault(
+        entry.entry_id, {}
+    )
 
     # Check the credentials we have and ensure that we can perform a refresh
     await coordinator.async_config_entry_first_refresh()
@@ -108,10 +118,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: PodPointConfigEntry) -> 
     coordinator.device_identifiers = async_migrate_devices(
         hass, entry, coordinator.data
     )
-    _async_remove_stale_devices(hass, entry, coordinator)
 
-    # Keep polling even with no entities, so a first pod is noticed
-    entry.async_on_unload(coordinator.async_add_listener(lambda: None))
+    @callback
+    def remove_stale_devices() -> None:
+        _async_remove_stale_devices(hass, entry, coordinator)
+
+    remove_stale_devices()
+    # This also keeps polling with no entities, so a first pod is noticed
+    entry.async_on_unload(coordinator.async_add_listener(remove_stale_devices))
 
     # For every platform defined, check if the user has disabled it. If not, set it up
     for platform in PLATFORMS:
@@ -133,11 +147,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: PodPointConfigEntry) -> 
     return True
 
 
-def _is_current_device(
-    device: dr.DeviceEntry, coordinator: PodPointDataUpdateCoordinator
-) -> bool:
-    """Does this device still belong to a pod on the account?"""
-    pods = coordinator.data or []
+def _is_current_device(device: dr.DeviceEntry, pods: List[Pod]) -> bool:
+    """Does this device belong to one of these pods?"""
     # The name is always the PPID. The identifier is the firmware serial number,
     # which may be missing if the firmware could not be fetched this time.
     # Never match on None, which older releases could store as an identifier.
@@ -160,22 +171,53 @@ def _async_remove_stale_devices(
     entry: PodPointConfigEntry,
     coordinator: PodPointDataUpdateCoordinator,
 ) -> None:
-    """Remove devices for pods which are no longer on the account."""
-    # An empty list is not trusted enough to remove everything
-    if not coordinator.data:
+    """Remove devices for pods which are no longer on the account.
+
+    Called after each refresh. The API can leave a pod out of a single response,
+    so it must be missing several times in a row.
+    """
+    # A failed or empty refresh tells us nothing, so is not counted
+    if not coordinator.last_update_success or not coordinator.data:
         return
 
     device_registry = dr.async_get(hass)
-    for device in dr.async_entries_for_config_entry(device_registry, entry.entry_id):
-        if not _is_current_device(device, coordinator):
+    present = coordinator.present_pods
+    stale = [
+        device
+        for device in dr.async_entries_for_config_entry(device_registry, entry.entry_id)
+        if not _is_current_device(device, present)
+    ]
+    # Missing pods are counted too, as they may not have a device
+    missing = [f"pod_{pod_id}" for pod_id in coordinator.missing_pod_ids]
+    counts: Dict[str, int] = {
+        key: coordinator.absences.get(key, 0) + 1
+        for key in [device.id for device in stale] + missing
+    }
+    # Anything which has reappeared is dropped, so starts again from zero
+    coordinator.absences.clear()
+    coordinator.absences.update(counts)
+
+    for device in stale:
+        if counts[device.id] >= STALE_REFRESHES:
             device_registry.async_remove_device(device.id)
+
+    # Reload to drop the pod and its entities
+    if any(counts[key] >= STALE_REFRESHES for key in missing):
+        hass.config_entries.async_schedule_reload(entry.entry_id)
 
 
 async def async_remove_config_entry_device(
     hass: HomeAssistant, entry: PodPointConfigEntry, device: dr.DeviceEntry
 ) -> bool:
     """Let users delete a device which is no longer on the account."""
-    return not _is_current_device(device, entry.runtime_data)
+    coordinator = entry.runtime_data
+    if _is_current_device(device, coordinator.present_pods):
+        return False
+
+    coordinator.forgotten_pod_ids |= {
+        pod.id for pod in coordinator.data or [] if _is_current_device(device, [pod])
+    }
+    return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: PodPointConfigEntry) -> bool:

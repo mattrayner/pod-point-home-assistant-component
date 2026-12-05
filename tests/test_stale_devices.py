@@ -1,0 +1,194 @@
+"""Test removal of devices for pods which are missing from the account."""
+
+from unittest.mock import patch
+
+from homeassistant.helpers import device_registry as dr, entity_registry as er
+from podpointclient.errors import ApiConnectionError
+from podpointclient.factories import FirmwareFactory, PodFactory
+import pytest
+
+from custom_components.pod_point import async_remove_config_entry_device
+from custom_components.pod_point.const import DOMAIN
+
+from .fixtures import FIRMWARE_COMPLETE_FIXTURE, POD_COMPLETE_FIXTURE
+from .test_quality import CLIENT, set_up
+
+FIRST = POD_COMPLETE_FIXTURE
+SECOND = {**POD_COMPLETE_FIXTURE, "id": 1, "unit_id": 1, "ppid": "PSL-2"}
+STATUS = "sensor.psl_2_status"
+
+
+class Account:
+    """The pods which the API currently returns."""
+
+    def __init__(self):
+        self.pods = [FIRST, SECOND]
+        self.error = None
+
+    async def get_pods(self, *args, **kwargs):
+        if self.error:
+            raise self.error
+        return PodFactory().build_pods({"pods": self.pods})
+
+
+async def get_firmware(*args, pod, **kwargs):
+    firmware = FirmwareFactory().build_firmwares(FIRMWARE_COMPLETE_FIXTURE)
+    firmware[0].serial_number = f"serial-{pod.ppid}"
+    return firmware
+
+
+@pytest.fixture(name="account")
+def account_fixture(bypass_get_data):
+    account = Account()
+    with patch(f"{CLIENT}.async_get_all_pods", new=account.get_pods), patch(
+        f"{CLIENT}.async_get_firmware", new=get_firmware
+    ):
+        yield account
+
+
+def device(hass, ppid="PSL-2"):
+    return next(
+        (
+            each
+            for each in dr.async_entries_for_config_entry(dr.async_get(hass), "test")
+            if each.name == ppid
+        ),
+        None,
+    )
+
+
+async def refresh(hass, entry, times=1):
+    for _ in range(times):
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+
+
+def available(hass, entity_id=STATUS):
+    return hass.states.get(entity_id).state != "unavailable"
+
+
+async def test_pod_missing_once_recovers(hass, account):
+    entry = await set_up(hass)
+    coordinator = entry.runtime_data
+    device_id = device(hass).id
+    totals = [(pod.total_kwh, len(pod.charges)) for pod in coordinator.data]
+
+    account.pods = [FIRST]
+    await refresh(hass, entry)
+
+    assert coordinator.last_update_success
+    assert device(hass).id == device_id
+    assert not available(hass)
+    assert available(hass, "sensor.psl_123456_status")
+    assert [(pod.total_kwh, len(pod.charges)) for pod in coordinator.data] == totals
+
+    account.pods = [SECOND, FIRST]
+    await refresh(hass, entry)
+
+    assert entry.runtime_data is coordinator
+    assert available(hass)
+    assert [pod.ppid for pod in coordinator.data] == ["PSL-123456", "PSL-2"]
+    assert coordinator.absences == {}
+
+
+async def test_pod_missing_three_times_is_removed(hass, account):
+    entry = await set_up(hass)
+    account.pods = [FIRST]
+
+    await refresh(hass, entry, 2)
+    assert device(hass) is not None
+
+    await refresh(hass, entry)
+
+    assert device(hass) is None
+    assert hass.states.get(STATUS) is None
+    assert [pod.ppid for pod in entry.runtime_data.data] == ["PSL-123456"]
+    assert available(hass, "sensor.psl_123456_status")
+
+
+async def test_reappearing_resets_and_failures_do_not_count(hass, account):
+    entry = await set_up(hass)
+    account.pods = [FIRST]
+    await refresh(hass, entry, 2)
+
+    account.pods = [FIRST, SECOND]
+    await refresh(hass, entry)
+    account.pods = [FIRST]
+    await refresh(hass, entry, 2)
+    assert device(hass) is not None
+
+    account.error = ApiConnectionError("boom")
+    await refresh(hass, entry, 3)
+    account.error = None
+    account.pods = []
+    await refresh(hass, entry, 3)
+    assert device(hass) is not None
+
+    account.pods = [FIRST]
+    await refresh(hass, entry)
+    assert device(hass) is None
+
+
+async def test_pod_missing_at_startup_returns(hass, account):
+    entry = await set_up(hass)
+    registry = dr.async_get(hass)
+    registry.async_update_device(device(hass).id, name_by_user="Garage")
+    device_id = device(hass).id
+
+    account.pods = [FIRST]
+    await hass.config_entries.async_reload("test")
+    await hass.async_block_till_done()
+    await refresh(hass, entry)
+
+    assert device(hass).id == device_id
+    assert not available(hass)
+
+    account.pods = [FIRST, SECOND]
+    await refresh(hass, entry)
+
+    assert device(hass).id == device_id
+    assert device(hass).name_by_user == "Garage"
+    assert available(hass)
+    assert entry.runtime_data.absences == {}
+
+
+async def test_pod_missing_at_startup_is_removed(hass, account):
+    entry = await set_up(hass)
+    account.pods = [FIRST]
+    await hass.config_entries.async_reload("test")
+    await hass.async_block_till_done()
+    coordinator = entry.runtime_data
+
+    await refresh(hass, entry, 2)
+
+    assert device(hass) is None
+    assert entry.runtime_data is coordinator
+
+
+async def test_pod_without_a_device_is_dropped(hass, account):
+    entry = await set_up(hass)
+    dr.async_get(hass).async_remove_device(device(hass).id)
+    account.pods = [FIRST]
+
+    await refresh(hass, entry, 3)
+
+    assert len(entry.runtime_data.data) == 1
+
+
+async def test_manually_deleted_pod_is_recreated_on_return(hass, account):
+    entry = await set_up(hass)
+    assert not await async_remove_config_entry_device(hass, entry, device(hass))
+    account.pods = [FIRST]
+    await refresh(hass, entry)
+
+    assert await async_remove_config_entry_device(hass, entry, device(hass))
+    dr.async_get(hass).async_remove_device(device(hass).id)
+    await hass.async_block_till_done()
+    await refresh(hass, entry)
+
+    account.pods = [FIRST, SECOND]
+    await refresh(hass, entry)
+
+    assert device(hass) is not None
+    assert er.async_get(hass).async_get(STATUS) is not None
+    assert available(hass)

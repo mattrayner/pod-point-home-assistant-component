@@ -93,20 +93,55 @@ async def test_cable_connection_sensor(hass, bypass_get_data):
     assert "pod_point_12234_PSL-123456_cable_status" == status.unique_id
     assert "cable_status" == status.translation_key
 
-    status.extra_attrs[ATTR_STATE] = "charging"
-    assert status.is_on is True
+    [door] = status.pod.statuses
+    for key_name, plugged_in in (
+        ("charging", True),
+        ("CHARGING", True),
+        ("suspended-ev", True),
+        ("SUSPENDED_EV", True),
+        ("suspended-evse", True),
+        ("SUSPENDED_EVSE", True),
+        ("connected-waiting-for-schedule", True),
+        ("available", False),
+        ("out-of-service", False),
+        (None, False),
+        ("foo", False),
+    ):
+        door.key_name = key_name
+        assert status.is_on is plugged_in, key_name
 
-    status.extra_attrs[ATTR_STATE] = "available"
+    # Neither a pending command nor a schedule changes whether it is plugged in
+    door.key_name = "charging"
+    for state in ("pending", "connected-waiting-for-schedule", "available"):
+        status.extra_attrs[ATTR_STATE] = state
+        assert status.is_on is True
+
+    status.pod.statuses = []
     assert status.is_on is False
 
-    status.extra_attrs[ATTR_STATE] = "connected-waiting-for-schedule"
-    assert status.is_on is True
 
-    status.extra_attrs[ATTR_STATE] = "suspended-evse"
-    assert status.is_on is True
+@pytest.mark.asyncio
+async def test_cable_connection_sensor_availability(hass, bypass_get_data):
+    """The cable sensor is unavailable only while the pod reports it is not online"""
+    _, sensors = await setup_sensors(hass)
+    [status, _] = sensors
+    status.coordinator.last_update_success = True
 
-    status.extra_attrs[ATTR_STATE] = "suspended-ev"
-    assert status.is_on is True
+    status.pod.connectivity_status = ConnectivityStatus(
+        CONNECTIVITY_STATUS_COMPLETE_FIXTURE
+    )
+    state = status.pod.connectivity_status.evses[0].connectivity_state
+    state.connectivity_status = "ONLINE"
+    assert status.available is True
 
-    status.extra_attrs[ATTR_STATE] = "foo"
-    assert status.is_on is False
+    state.connectivity_status = "OFFLINE"
+    assert status.available is False
+
+    state.connectivity_status = None
+    assert status.available is True
+
+    status.pod.connectivity_status = None
+    assert status.available is True
+
+    status.coordinator.online = False
+    assert status.available is False

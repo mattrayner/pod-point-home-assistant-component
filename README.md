@@ -353,10 +353,11 @@ automation:
 Symptom | What to do
 ---|---
 Sign in fails with a two-factor authentication message | See the notice at the top of this page.
-Entities are unavailable | Pod Point could not be reached. The integration retries by itself; check the Pod Point app and your logs.
+Entities are unavailable | Pod Point could not be reached, or left the pod out of its latest response. The integration retries by itself; check the Pod Point app and your logs.
+Cable Status is unavailable | The pod reports that it is not online. Check its Wi-Fi connection.
 A pod shows "Pending" | The pod has not yet acknowledged a change. Wait up to 10 minutes and check its Wi-Fi connection.
 Charging Allowed switch is unavailable | The pod is in manual mode or has a charge override, so a schedule has no effect.
-A removed pod still has a device | Delete it from the device page.
+A removed pod still has a device | It is removed automatically once it has been missing from three updates in a row (restarting Home Assistant starts the count again). You can also delete it from the device page. If it was the only pod on the account, neither happens until you restart Home Assistant, after which you can delete the device.
 
 When opening an issue, attach the diagnostics file (integration menu, **Download diagnostics**). Your email, password and token are redacted, and location and serial numbers are left out.
 

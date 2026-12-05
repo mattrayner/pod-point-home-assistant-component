@@ -59,6 +59,13 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
         self.pods: List[Pod] = []
         # PPID to device identifier, as settled by the device registry migration
         self.device_identifiers: Dict[str, str] = {}
+        # Pods left out of the last response, which are kept until confirmed gone
+        self.missing_pod_ids: Set[int | None] = set()
+        # Pods whose device was deleted, so entities are recreated if they return
+        self.forgotten_pod_ids: Set[int | None] = set()
+        # Successful refreshes in a row which each device or pod has been absent
+        # from. Setup replaces this with one which outlives reloads.
+        self.absences: Dict[str, int] = {}
         self.home_charges: List[Charge] = []
         self.charges_perpage_all = (
             50  # When we are fetching all charges (new pod, or first launch)
@@ -203,7 +210,7 @@ Updated Charges: %s\nCombined Charges: %s",
                     # Only the latest charge can be current, older open ones are stale
                     pod.current_kwh = charge.kwh_used or 0.0
 
-            self.pods = list(new_pods_by_id.values())
+            self.__set_pods(list(new_pods_by_id.values()))
             # Only move on once the refresh has succeeded, so nothing is skipped
             self._newest_charge_id = newest_charge_id
 
@@ -290,6 +297,22 @@ Updated Charges: %s\nCombined Charges: %s",
         self.pod_dict = pod_dict
         return self.pod_dict
 
+    def __set_pods(self, present_pods: List[Pod]) -> None:
+        """Store the refreshed pods, keeping any missing ones in their place."""
+        present = {pod.id: pod for pod in present_pods}
+        if cast(List[Pod] | None, self.data) is None:
+            self.pods = present_pods
+        else:
+            # Entities refer to pods by position, so the order must not change
+            self.pods = [present.get(pod.id, pod) for pod in self.pods]
+
+        self.missing_pod_ids = {pod.id for pod in self.pods} - set(present)
+
+    @property
+    def present_pods(self) -> List[Pod]:
+        """The pods which were in the last successful response."""
+        return [pod for pod in self.data or [] if pod.id not in self.missing_pod_ids]
+
     async def __fetch_home_charges(
         self, all_charges: bool = True
     ) -> Tuple[List[Charge], bool, int | None]:
@@ -357,20 +380,17 @@ Updated Charges: %s\nCombined Charges: %s",
     def __should_fetch_all_charges(self, new_pods: List[Pod]) -> bool:
         """Given a list of new pods, should we query for all charges on a users account,
         or just the most recent"""
-        fetch_all_charges = False
-        if len(new_pods) == len(self.pods):  # There are the same number of pods
-            fetch_all_charges = not self.__pods_match(new_pods=new_pods)
-        else:  # There are more (or less) pods than we previously had
-            fetch_all_charges = True
-
-        return fetch_all_charges
+        # A pod which is temporarily missing does not need the history again
+        return not {pod.id for pod in new_pods} <= {pod.id for pod in self.pods}
 
     def __combine_pods(self, new_pods_by_id: Dict[int | None, Pod]) -> List[Pod]:
         """Given a new set of pods, combine them with the existing pod data to create a new list"""
         new_pods: List[Pod] = []
 
         for previous_pod in self.pods:
-            new_pod = new_pods_by_id[previous_pod.unit_id]
+            new_pod = new_pods_by_id.get(previous_pod.unit_id)
+            if new_pod is None:  # Temporarily missing
+                continue
             new_pod.price = previous_pod.price
             new_pod.model = previous_pod.model
             new_pod.unit_connectors = previous_pod.unit_connectors
@@ -380,8 +400,12 @@ Updated Charges: %s\nCombined Charges: %s",
 
         return new_pods
 
-    def __pods_match(self, new_pods: List[Pod]) -> bool:
-        return {pod.id for pod in self.pods} == {pod.id for pod in new_pods}
+    def __pods_need_reload(self, new_pods: List[Pod]) -> bool:
+        """Is there a pod without entities, or nothing at all where there were pods?"""
+        known = {pod.id for pod in self.pods} - self.forgotten_pod_ids
+        return bool(self.pods and not new_pods) or any(
+            pod.id not in known for pod in new_pods
+        )
 
     def __process_repair_notification(
         self, hass: HomeAssistant, firmware: Firmware, pod: Pod
@@ -426,11 +450,13 @@ Updated Charges: %s\nCombined Charges: %s",
         ):  # First run, we already have the full data
             return (new_pods, new_pods_by_id)
 
-        if not self.__pods_match(new_pods=new_pods):
+        if self.__pods_need_reload(new_pods=new_pods):
             # Entities refer to pods by position, so they must be recreated. Keep the
             # existing data in place until the reload has happened. An empty list is
             # not reloaded, as there would be nothing to create entities from.
             if new_pods and self.config_entry is not None:
+                # The reload's first refresh may differ, so start counting again
+                self.absences.clear()
                 self.hass.config_entries.async_schedule_reload(
                     self.config_entry.entry_id
                 )

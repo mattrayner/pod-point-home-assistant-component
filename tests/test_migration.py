@@ -255,6 +255,9 @@ async def test_other_devices_are_left_for_stale_removal(hass, bypass_get_data):
     gone = add_device(hass, None, name="PSL-GONE")
 
     await set_up(hass, entry)
+    assert dr.async_get(hass).async_get(gone.id) is not None
+    await entry.runtime_data.async_refresh()
+    await entry.runtime_data.async_refresh()
 
     assert dr.async_get(hass).async_get(gone.id) is None
     [device] = devices(hass)

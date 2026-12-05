@@ -261,7 +261,7 @@ async def test_first_pod_reloads_entry(hass, bypass_get_data):
 
 
 async def test_removed_pod(hass, bypass_get_data):
-    """Going from two pods to one reloads rather than raising a KeyError"""
+    """Going from two pods to one keeps the missing pod, rather than a KeyError"""
     coordinator = await subject_with_data(hass)
     coordinator.config_entry = Mock(entry_id="test")
     other = {**POD_COMPLETE_FIXTURE, "id": 1, "unit_id": 1}
@@ -269,11 +269,12 @@ async def test_removed_pod(hass, bypass_get_data):
 
     with patch.object(
         hass.config_entries, "async_schedule_reload", MagicMock()
-    ) as reload, pytest.raises(UpdateFailed) as error:
-        await coordinator._async_update_data()
+    ) as reload:
+        pods = await coordinator._async_update_data()
 
-    reload.assert_called_once_with("test")
-    assert error.value.translation_key == "pods_changed"
+    reload.assert_not_called()
+    assert [pod.id for pod in pods] == [POD_COMPLETE_FIXTURE["id"], 1]
+    assert coordinator.missing_pod_ids == {1}
 
 
 @pytest.mark.parametrize("ended", [True, False])

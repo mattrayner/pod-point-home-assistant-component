@@ -13,3 +13,4 @@ config/blueprints
 config/deps
 config/.*
 config/home-assistant*
+.DS_Store
