@@ -49,13 +49,20 @@ async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: PodPointConfigEntry
 ) -> Dict[str, Any]:
     """Return diagnostics for a config entry."""
-    coordinator = entry.runtime_data
-
-    return {
+    diagnostics: Dict[str, Any] = {
         "entry": {
             "data": async_redact_data(entry.data, TO_REDACT),
             "options": dict(entry.options),
         },
+    }
+
+    # Not set while setup is failing, which is when diagnostics are most wanted
+    coordinator = getattr(entry, "runtime_data", None)
+    if coordinator is None:
+        return diagnostics
+
+    return {
+        **diagnostics,
         "last_update_success": coordinator.last_update_success,
         "update_interval": (
             coordinator.update_interval.total_seconds()

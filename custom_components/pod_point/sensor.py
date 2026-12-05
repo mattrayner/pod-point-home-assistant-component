@@ -27,6 +27,7 @@ from podpointclient.user import User
 from .const import (
     ATTR_STATE,
     ATTR_STATE_AVAILABLE,
+    ATTR_STATE_CHARGE_OVERRIED,
     ATTR_STATE_CHARGING,
     ATTR_STATE_CONNECTED_WAITING,
     ATTR_STATE_IDLE,
@@ -110,6 +111,7 @@ class PodPointSensor(
         ATTR_STATE_SUSPENDED_EVSE,
         ATTR_STATE_IDLE,
         ATTR_STATE_PENDING,
+        ATTR_STATE_CHARGE_OVERRIED,
     ]
     _attr_translation_key = "status"
     _attr_has_entity_name = True
@@ -122,7 +124,12 @@ class PodPointSensor(
     @property
     def native_value(self) -> str | float | None:
         """Return the native value of the sensor."""
-        return self.extra_state_attributes.get(ATTR_STATE, None)
+        state: str | None = self.extra_state_attributes.get(ATTR_STATE, None)
+        # An ENUM sensor raises on a value outside its options, so report unknown
+        if state not in (self.options or []):
+            return None
+
+        return state
 
     @property
     def entity_picture(self) -> str | None:

@@ -66,9 +66,12 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
         }
 
         attrs.update(pod.dict)
-        # The home's location is personal data, so it is never put on the state
+        # The home's location, and the name and description the owner gave the pod,
+        # are personal data, so they are never put on the state
         del attrs["location"]
         del attrs["address_id"]
+        del attrs["name"]
+        del attrs["description"]
 
         state = None
         for status in pod.statuses:

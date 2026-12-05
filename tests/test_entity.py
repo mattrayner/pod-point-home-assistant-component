@@ -150,7 +150,6 @@ async def test_pod_point_entity(hass, bypass_get_data):
         "contactless_enabled": False,
         "created_at": "2022-02-13T10:39:05+00:00",
         "current_kwh": 0.0,
-        "description": "",
         "evZone": False,
         "home": True,
         "id": 12234,
@@ -165,7 +164,6 @@ async def test_pod_point_entity(hass, bypass_get_data):
             "supports_payg": False,
             "vendor": "Pod Point",
         },
-        "name": None,
         "payg": False,
         "ppid": "PSL-123456",
         "price": None,
@@ -219,6 +217,13 @@ async def test_pod_point_entity(hass, bypass_get_data):
         "last_message_at": None,
         "offering_energy": False,
     } == entity.extra_state_attributes
+
+    # The owner's name and description for the pod are personal data
+    entity.pod.name = "Jane's charger"
+    entity.pod.description = "1 Example Street"
+    entity._PodPointEntity__update_attrs()
+    assert "name" not in entity.extra_state_attributes
+    assert "description" not in entity.extra_state_attributes
 
     assert True is entity.charging_allowed
 
