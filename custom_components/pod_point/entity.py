@@ -85,7 +85,11 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
         is_manual_charge_mode = pod.charge_mode == ChargeMode.MANUAL
         charging_not_allowed = self.charging_allowed is False
         should_be_waiting_state = is_available_state and charging_not_allowed
-        should_be_connected_waiting_state = is_charging_state and charging_not_allowed
+        # The car can be charging outside the schedule, for example from solar
+        is_actually_charging = (pod.charging_state or "").lower() == ATTR_STATE_CHARGING
+        should_be_connected_waiting_state = (
+            is_charging_state and charging_not_allowed and not is_actually_charging
+        )
         should_be_available = is_available_state and (
             is_override_charge_mode or is_manual_charge_mode
         )

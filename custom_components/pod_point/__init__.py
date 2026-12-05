@@ -31,7 +31,7 @@ from .const import (
     STARTUP_MESSAGE,
 )
 from .coordinator import PodPointConfigEntry, PodPointDataUpdateCoordinator
-from .migration import async_migrate_devices
+from .migration import async_migrate_devices, async_remove_from_entry
 from .services import async_register_services
 
 _LOGGER: logging.Logger = logging.getLogger(__package__)
@@ -199,7 +199,7 @@ def _async_remove_stale_devices(
 
     for device in stale:
         if counts[device.id] >= STALE_REFRESHES:
-            device_registry.async_remove_device(device.id)
+            async_remove_from_entry(device_registry, device, entry.entry_id)
 
     # Reload to drop the pod and its entities
     if any(counts[key] >= STALE_REFRESHES for key in missing):

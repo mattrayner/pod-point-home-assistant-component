@@ -30,7 +30,6 @@ from custom_components.pod_point.const import (
     ATTR_STATE_OUT_OF_SERVICE,
     ATTR_STATE_UNAVAILABLE,
     ATTR_STATE_WAITING,
-    CONF_CURRENCY,
     DEFAULT_NAME,
     DOMAIN,
     SENSOR,

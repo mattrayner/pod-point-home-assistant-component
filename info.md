@@ -123,6 +123,7 @@ If you want to add Pod Point stats to the built in energy dashboard, you should 
 In order to provide the `Total Cost` and `Last Completed Charge Cost` sensors, we are using `energy_cost` values provided from Pod Point per ***completed* charge. There are some caveats to bare in mind here:
 
 * Energy use for each charge is rounded by Pod Point (see [Energy sensors](#energy-sensors) above) and energy costs are calculated on this rounded value.
+* Costs are shown in your Pod Point account's currency, or your Home Assistant currency if the account has none. Values are not converted.
 * You must set an accurate kWh cost within the Pod Point app (and keep this up to date if your provider/cost per kWh changes
 
 > Given the above rounding, in my opinion the cost values should be used as a guide rather than taken as gospel

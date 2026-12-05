@@ -193,6 +193,7 @@ If you want to add Pod Point stats to the built in energy dashboard, you should 
 In order to provide the `Total Cost` and `Last Completed Charge Cost` sensors, we are using `energy_cost` values provided from Pod Point per ***completed* charge. There are some caveats to bare in mind here:
 
 * Energy use for each charge is rounded by Pod Point (see [Energy sensors](#energy-sensors) above) and energy costs are calculated on this rounded value.
+* Costs are shown in your Pod Point account's currency, or your Home Assistant currency if the account has none. Values are not converted.
 * You must set an accurate kWh cost within the Pod Point app (and keep this up to date if your provider/cost per kWh changes
 
 > Given the above rounding, in my opinion the cost values should be used as a guide rather than taken as gospel
@@ -292,7 +293,6 @@ Option | Default | Description
 ---|---|---
 Cable status / sensors / charging switches / firmware sensor | On | Turn each group of entities on or off.
 Enable verbose HTTP logging | Off | Writes Pod Point responses to the debug log. **These include personal details such as your name, address and location**, so remove them before sharing a log.
-Currency | GBP | The unit shown on the cost sensors. Values are not converted.
 
 ## Breaking change: personal data removed from attributes
 
@@ -372,7 +372,7 @@ A pod shows "Pending" | The pod has not yet acknowledged a change. Wait up to 10
 Charging Allowed switch is unavailable | The pod is in manual mode or has a charge override, so a schedule has no effect.
 A removed pod still has a device | It is removed automatically once it has been missing from three updates in a row (restarting Home Assistant starts the count again). You can also delete it from the device page. If it was the only pod on the account, neither happens until you restart Home Assistant, after which you can delete the device.
 
-When opening an issue, attach the diagnostics file (integration menu, **Download diagnostics**). Your email, password and token are redacted, and location and serial numbers are left out.
+When opening an issue, attach the diagnostics file (integration menu, **Download diagnostics**). Your email, password and token are redacted, and location and serial numbers are left out. It also counts the charges fetched, those marked as home, and the home charges which match none of your pods.
 
 ## Removing the integration
 

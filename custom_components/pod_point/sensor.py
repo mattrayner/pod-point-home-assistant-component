@@ -38,8 +38,6 @@ from .const import (
     ATTR_STATE_UNAVAILABLE,
     ATTR_STATE_WAITING,
     ATTRIBUTION,
-    CONF_CURRENCY,
-    DEFAULT_CURRENCY,
     DOMAIN,
 )
 from .coordinator import PodPointConfigEntry, PodPointDataUpdateCoordinator
@@ -480,8 +478,21 @@ class PodPointChargeOverrideEntity(
         return None
 
 
+class PodPointCostEntity(PodPointEntity):
+    """A cost, in the currency of the account."""
+
+    @property
+    def currency(self) -> str:
+        """Which currency type are we returning?"""
+        user = self.coordinator.user
+        if user and user.account and user.account.currency:
+            return str(user.account.currency)
+
+        return self.coordinator.hass.config.currency
+
+
 class PodPointTotalCostSensor(
-    PodPointEntity,
+    PodPointCostEntity,
     SensorEntity,
 ):
     """pod_point total cost sensor class."""
@@ -493,18 +504,6 @@ class PodPointTotalCostSensor(
     @property
     def unique_id(self) -> str:
         return f"{super().unique_id}_total_cost"
-
-    @property
-    def currency(self) -> str:
-        """Which currency type are we returning?"""
-
-        # TODO - Should use the default currency from HA here
-        try:
-            currency: str = self.config_entry.options[CONF_CURRENCY]
-        except KeyError:
-            currency = DEFAULT_CURRENCY
-
-        return currency
 
     @property
     def extra_state_attributes(self) -> Dict[str, Any]:
@@ -535,7 +534,7 @@ class PodPointTotalCostSensor(
 
 
 class PodPointLastCompleteChargeCostSensor(
-    PodPointEntity,
+    PodPointCostEntity,
     SensorEntity,
 ):
     """pod_point cost of last complete charge sensor class."""
@@ -547,17 +546,6 @@ class PodPointLastCompleteChargeCostSensor(
     @property
     def unique_id(self) -> str:
         return f"{super().unique_id}_last_complete_charge_cost"
-
-    @property
-    def currency(self) -> str:
-        """Which currency type are we returning?"""
-
-        try:
-            currency: str = self.config_entry.options[CONF_CURRENCY]
-        except KeyError:
-            currency = DEFAULT_CURRENCY
-
-        return currency
 
     @property
     def extra_state_attributes(self) -> Dict[str, Any]:

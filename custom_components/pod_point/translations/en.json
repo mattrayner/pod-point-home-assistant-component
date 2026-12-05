@@ -45,16 +45,14 @@
                     "sensor": "Pod status, energy and cost sensors enabled.",
                     "switch": "Charging switch enabled.",
                     "http_debug": "Enable verbose HTTP logging.",
-                    "update": "Enable firmware sensor.",
-                    "currency": "Currency used for cost sensors"
+                    "update": "Enable firmware sensor."
                 },
                 "data_description": {
                     "binary_sensor": "Create the cable and cloud connection binary sensors.",
                     "sensor": "Create the sensors.",
                     "switch": "Create the charging switches.",
                     "update": "Create the firmware update entity.",
-                    "http_debug": "Writes Pod Point responses, including personal details, to the debug log. Only enable while troubleshooting.",
-                    "currency": "The unit shown on the cost sensors. Values are not converted."
+                    "http_debug": "Writes Pod Point responses, including personal details, to the debug log. Only enable while troubleshooting."
                 }
             }
         }

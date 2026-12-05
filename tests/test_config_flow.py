@@ -20,7 +20,6 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.pod_point.const import (
     BINARY_SENSOR,
-    CONF_CURRENCY,
     CONF_EMAIL,
     CONF_HTTP_DEBUG,
     CONF_PASSWORD,
@@ -191,7 +190,6 @@ async def test_options_flow(hass, bypass_get_data):
             SWITCH: True,
             UPDATE: True,
             CONF_HTTP_DEBUG: False,
-            CONF_CURRENCY: "GBP",
         }
     )
 

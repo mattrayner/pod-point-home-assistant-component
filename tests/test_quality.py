@@ -29,7 +29,7 @@ from podpointclient.errors import (
     MfaRequired,
     SessionError,
 )
-from podpointclient.factories import FirmwareFactory, PodFactory
+from podpointclient.factories import ChargeFactory, FirmwareFactory, PodFactory
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -53,7 +53,11 @@ from custom_components.pod_point.const import (
 from custom_components.pod_point.diagnostics import async_get_config_entry_diagnostics
 
 from .const import MOCK_CONFIG
-from .fixtures import FIRMWARE_COMPLETE_FIXTURE, POD_COMPLETE_FIXTURE
+from .fixtures import (
+    CHARGES_COMPLETE_FIXTURE,
+    FIRMWARE_COMPLETE_FIXTURE,
+    POD_COMPLETE_FIXTURE,
+)
 
 CLIENT = "podpointclient.client.PodPointClient"
 COORDINATOR = "custom_components.pod_point.coordinator"
@@ -259,6 +263,29 @@ async def test_diagnostics_hold_no_personal_data(hass, bypass_get_data):
     ):
         assert secret not in text
     assert result["pods"][0]["model"] == pod.model.name
+
+
+async def test_diagnostics_count_charges(hass, bypass_get_data):
+    def build_charges():
+        charges = ChargeFactory().build_charges(CHARGES_COMPLETE_FIXTURE)[:3]
+        for number, charge in enumerate(charges):
+            charge.id = number + 1
+            charge.location.home = number != 0
+            charge.pod.id = POD_COMPLETE_FIXTURE["unit_id"] if number != 2 else 999
+        return charges
+
+    with patch(
+        f"{CLIENT}.async_get_all_charges", side_effect=lambda **_: build_charges()
+    ), patch(f"{CLIENT}.async_get_charges", side_effect=lambda **_: build_charges()):
+        entry = await set_up(hass)
+        expected = {"fetched": 3, "home": 2, "home_not_matched_to_a_pod": 1}
+        result = await async_get_config_entry_diagnostics(hass, entry)
+        assert result["charges"] == expected
+
+        # Charges fetched again are only counted once
+        await entry.runtime_data.async_refresh()
+        result = await async_get_config_entry_diagnostics(hass, entry)
+        assert result["charges"] == expected
 
 
 async def start_reconfigure(hass, bypass=True):
