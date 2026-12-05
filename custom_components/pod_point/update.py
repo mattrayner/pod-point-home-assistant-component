@@ -8,28 +8,29 @@ from homeassistant.components.update import (
     UpdateEntityDescription,
     UpdateEntityFeature,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from podpointclient.pod import Pod
 
 from .const import DOMAIN
-from .coordinator import PodPointDataUpdateCoordinator
+from .coordinator import PodPointConfigEntry, PodPointDataUpdateCoordinator
 from .entity import PodPointEntity
 
 PARALLEL_UPDATES = 0
 
 UPDATE_ENTITY_TYPES = UpdateEntityDescription(
     key="version",
-    name="Firmware update",
     device_class=UpdateDeviceClass.FIRMWARE,
 )
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant,
+    entry: PodPointConfigEntry,
+    async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Setup update platform."""
-    coordinator: PodPointDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator: PodPointDataUpdateCoordinator = entry.runtime_data
     # Handle coordinator offline on boot - no data will be populated
     if coordinator.online is False:
         return
@@ -54,7 +55,7 @@ class PodUpdateEntity(PodPointEntity, UpdateEntity):
         self,
         coordinator: PodPointDataUpdateCoordinator,
         description: UpdateEntityDescription,
-        config_entry: ConfigEntry,
+        config_entry: PodPointConfigEntry,
         idx: int,
     ) -> None:
         """Initialize the sensor."""
@@ -65,7 +66,7 @@ class PodUpdateEntity(PodPointEntity, UpdateEntity):
         self.entity_description = description
 
     @property
-    def unique_id(self):
+    def unique_id(self) -> str:
         return f"{super().unique_id}_update"
 
     @property
@@ -79,7 +80,7 @@ class PodUpdateEntity(PodPointEntity, UpdateEntity):
     @property
     def latest_version(self) -> str | None:
         """Latest version available for install."""
-        if self.pod.firmware is None:
+        if self.pod.firmware is None or self.pod.firmware.firmware_version is None:
             return None
 
         return (
@@ -89,7 +90,7 @@ class PodUpdateEntity(PodPointEntity, UpdateEntity):
         )
 
     @property
-    def pod(self):
+    def pod(self) -> Pod:
         return self.coordinator.data[self.pod_id]
 
     def release_notes(self) -> str | None:

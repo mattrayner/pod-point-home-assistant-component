@@ -7,7 +7,9 @@
 [![GitHub Activity][commits-shield]][commits]
 [![License][license-shield]](LICENSE)
 
+<!-- ha-marketplace:exclude-start -->
 [![hacs][hacsbadge]][hacs]
+<!-- ha-marketplace:exclude-end -->
 ![Project Maintenance][maintenance-shield]
 [![BuyMeCoffee][buymecoffeebadge]][buymecoffee]
 
@@ -44,25 +46,39 @@ Platform | Description
 
 > ******When in either `Manual` or `Override` charge mode, the `Allow Charging` switch is inactive. This is because setting a schedule will not affect the charge in these modes.**
 
-Service | Params
----|---
-`charge_now` - Set a charge override for a time period | `account` - Pod Point account we're setting `charge_now` for.
-&nbsp; | `hours` (0-24) - How many hours should the charge override last for?
-&nbsp; | `minutes` (0-59) - How many minutes should the charge override last for?
-&nbsp; | `seconds` (0-59) - How many seconds should the charge override last for?
+## Actions
+
+Action | Field | Description
+---|---|---
+`pod_point.charge_now` | `config_entry_id` (required) | The Pod Point account to charge on.
+&nbsp; | `hours` (0-24) | How many hours the charge override lasts.
+&nbsp; | `minutes` (0-59) | How many minutes the charge override lasts.
+&nbsp; | `seconds` (0-59) | How many seconds the charge override lasts.
+`pod_point.stop_charge_now` | `config_entry_id` (required) | End any charge override on this account.
+
+`charge_now` needs at least one of `hours`, `minutes` or `seconds` to be above 0. Both actions only work on accounts with exactly one pod.
 
 ![example][exampleimg]
 ![example][chargetimeimg]
 
+<!-- ha-marketplace:exclude-start -->
 ## Installation
 
 > **NOTE:** Due to a breaking change in version 1.0.0, upgrading from previous versions (<= 0.4.4) will cause devices to be duplicated. This can be fixed by removing the configuration and then re-adding.
 
-### HACS (recommended)
+### Home Assistant Marketplace (recommended, Home Assistant 2026.11 or later)
+
+1. As an administrator, go to **Settings** > **Marketplace**. The first time, read and accept the notice.
+2. Search for 'Pod Point', open it and select **Install**.
+3. Follow the setup flow which opens. No restart is needed for a new install.
+
+If you already installed Pod Point with HACS, Home Assistant moves it to the Marketplace automatically.
+
+### HACS (Home Assistant 2026.10 or earlier)
 
 You can install this component via HACS by searching for 'Pod Point' and then install it from the main HACS integration screen.
 
-_Note: You will need to restart before you can install Pod Point via the UI._ Within Home Assistant go to "Configuration" -> "Integrations" click "+" and search for "Pod Point".
+_Note: You will need to restart before you can set up Pod Point via the UI._ Within Home Assistant go to "Configuration" -> "Integrations" click "+" and search for "Pod Point".
 
 
 ### Manually
@@ -92,12 +108,13 @@ custom_components/pod_point/manifest.json
 custom_components/pod_point/sensor.py
 custom_components/pod_point/switch.py
 ```
+<!-- ha-marketplace:exclude-end -->
 
 ## Configuration is done in the UI
 
 > **NOTE:** Due to a breaking change in version 1.0.0, upgrading from previous versions (<= 0.4.4) will cause devices to be duplicated. This can be fixed by removing the configuration and then re-adding.
 
-Once you have installed either manually or via HACS, restart your home assistant instance and then setup the component by either choosing 'Add integration' and search for 'Pod Point', or through using an auto-discovered Pod on the integrations screen.
+Once you have installed the component (restart Home Assistant first if you installed it manually, or via HACS), setup the component by either choosing 'Add integration' and search for 'Pod Point', or through using an auto-discovered Pod on the integrations screen.
 
 ### Auto-discovered Pods
 
@@ -239,6 +256,106 @@ entity: sensor.psl_xxxxxx_completed_charge_time
 name: Completed Charge Time
 attribute: formatted
 ```
+
+## Setup parameters
+
+Field | Description
+---|---
+Email address | The email address you use to sign in to the Pod Point mobile app.
+Password | The password for that account.
+
+If your password changes, Home Assistant asks you to re-authenticate. You can also update it at any time with **Reconfigure** in the integration's menu. Both must use the same account.
+
+## Options
+
+Option | Default | Description
+---|---|---
+Cable status / sensors / charging switches / firmware sensor | On | Turn each group of entities on or off.
+Enable verbose HTTP logging | Off | Writes Pod Point responses to the debug log. **These include personal details such as your name, address and location**, so remove them before sharing a log.
+Currency | GBP | The unit shown on the cost sensors. Values are not converted.
+
+## Breaking change: personal data removed from attributes
+
+Personal data is no longer exposed as entity state attributes. Update any templates, automations or cards which read these.
+
+Entities | Removed attributes
+---|---
+Pod Point Balance | `uuid`, `id`, `email`, `first_name`, `last_name`, `account.user_id`, `account.uid`, `account.billing_address`, `account.phone`, `account.mobile`, `vehicle`, `unit`
+Pod entities (status, energy, binary sensors, switches and others which carried the pod's details) | `location` (latitude and longitude), `address_id`
+
+Entity IDs and unique IDs are unchanged. Attributes already saved in your recorder history are not deleted by this change.
+
+## Supported devices
+
+Pod Point home chargers which appear in your Pod Point account, including Solo (universal and tethered), Solo 3 and Solo 3S. Chargers on the public network are not controlled by this integration.
+
+## How data is updated
+
+This is a cloud integration: it polls the Pod Point servers (every 5 minutes) for your account, pods, connection status and recent charges. Firmware information is checked every fifth update. Changes made by actions can take up to 10 minutes to be acknowledged by the pod.
+
+The Signal Strength and Last Message Received sensors are disabled by default on new installations. Enable them from the device page.
+
+## Use cases
+
+* Track the energy and cost of charging at home.
+* Start a boost charge when electricity is cheap or solar power is plentiful.
+* Get a notification when your car has finished charging.
+
+## Automation examples
+
+Notify when the car stops drawing power:
+
+```yaml
+automation:
+  - alias: Car charged
+    triggers:
+      - trigger: state
+        entity_id: sensor.psl_xxxxxx_status
+        to: suspended-ev
+    actions:
+      - action: notify.notify
+        data:
+          message: Your car has finished charging.
+```
+
+Charge for two hours at 01:00:
+
+```yaml
+automation:
+  - alias: Night boost
+    triggers:
+      - trigger: time
+        at: "01:00:00"
+    actions:
+      - action: pod_point.charge_now
+        data:
+          config_entry_id: YOUR_CONFIG_ENTRY_ID
+          hours: 2
+```
+
+## Known limitations
+
+* Accounts with two-factor authentication cannot be used (see the top of this page).
+* The `charge_now` and `stop_charge_now` actions only support accounts with one pod.
+* Firmware updates cannot be installed from Home Assistant.
+* Energy values are rounded by Pod Point, and costs only include completed charges.
+* There is one balance sensor per account, and it does not belong to a pod's device.
+
+## Troubleshooting
+
+Symptom | What to do
+---|---
+Sign in fails with a two-factor authentication message | See the notice at the top of this page.
+Entities are unavailable | Pod Point could not be reached. The integration retries by itself; check the Pod Point app and your logs.
+A pod shows "Pending" | The pod has not yet acknowledged a change. Wait up to 10 minutes and check its Wi-Fi connection.
+Charging Allowed switch is unavailable | The pod is in manual mode or has a charge override, so a schedule has no effect.
+A removed pod still has a device | Delete it from the device page.
+
+When opening an issue, attach the diagnostics file (integration menu, **Download diagnostics**). Your email, password and token are redacted, and location and serial numbers are left out.
+
+## Removing the integration
+
+Go to **Settings** > **Devices & services** > **Pod Point**, open the menu next to the account and choose **Delete**. Nothing needs to be cleaned up on the Pod Point side. If you installed from the Marketplace (or HACS on Home Assistant 2026.10 or earlier), you can then remove the download there and restart Home Assistant.
 
 ## Contributions are welcome!
 

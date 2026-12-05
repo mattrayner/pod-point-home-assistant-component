@@ -2,28 +2,45 @@
 Data coordinator for pod point client
 """
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import logging
-from typing import Dict, List, Set, Tuple
+from typing import Any, Awaitable, Dict, List, Set, Tuple, cast
+
+import aiohttp
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed
-from homeassistant.helpers import issue_registry as ir
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
+from homeassistant.helpers import issue_registry as ir, update_coordinator
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from podpointclient.charge import Charge
 from podpointclient.client import PodPointClient
-from podpointclient.errors import ApiConnectionError, AuthError, SessionError
+from podpointclient.errors import (
+    APIError,
+    ApiConnectionError,
+    AuthError,
+    ChargeOverrideValidationError,
+    SessionError,
+)
 from podpointclient.pod import Firmware, Pod
 from podpointclient.user import User
-import pytz
 
 from .const import DOMAIN, LIMITED_POD_INCLUDES
 
 _LOGGER: logging.Logger = logging.getLogger(__package__)
 
+type PodPointConfigEntry = ConfigEntry[PodPointDataUpdateCoordinator]
 
-class PodPointDataUpdateCoordinator(DataUpdateCoordinator):
+# Added in Home Assistant 2026.12, which logs these at info rather than error
+UpdateFailedUnreachable: type[UpdateFailed] = getattr(
+    update_coordinator, "UpdateFailedUnreachable", UpdateFailed
+)
+# Repair issues can belong to a config entry from Home Assistant 2026.11
+ISSUES_HAVE_CONFIG_ENTRY = (MAJOR_VERSION, MINOR_VERSION) >= (2026, 11)
+
+
+class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
     """Class to manage fetching data from the API."""
 
     _firmware_refresh_interval = 5  # How many refreshes between a firmware update call
@@ -34,11 +51,11 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator):
         hass: HomeAssistant,
         client: PodPointClient,
         scan_interval: timedelta,
-        config_entry: ConfigEntry = None,
+        config_entry: PodPointConfigEntry | None = None,
     ) -> None:
         """Initialize."""
         self.api: PodPointClient = client
-        self.platforms = []
+        self.platforms: List[str] = []
         self.pods: List[Pod] = []
         self.home_charges: List[Charge] = []
         self.charges_perpage_all = (
@@ -47,12 +64,12 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator):
         self.charges_perpage_update = (
             3  # Fetching an update, unlikely to change from poll to poll by more than 1
         )
-        self.pod_dict = None
-        self.online = None
+        self.pod_dict: Dict[int | None, Pod] | None = None
+        self.online: bool | None = None
         self.firmware_refresh = 1  # Initial refresh will be a firmware refresh too, ensuring we pull firmware for all pods at startup
-        self.user: User = None
-        self._newest_charge_id: int = None  # From any location, to page back to
-        self.last_message_at = datetime(1970, 1, 1, 0, 0, 0, 0, pytz.UTC)
+        self.user: User | None = None
+        self._newest_charge_id: int | None = None  # From any location, to page back to
+        self.last_message_at = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
         super().__init__(
             hass,
@@ -62,12 +79,12 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator):
             update_interval=scan_interval,
         )
 
-    async def _async_update_data(self):
+    async def _async_update_data(self) -> List[Pod]:
         """Update data via library."""
         try:
             _LOGGER.debug("Updating pods and charges")
             new_pods: List[Pod] = []
-            self.pod_dict: Dict[int, Pod] = None
+            self.pod_dict = None
 
             self.user = await self.api.async_get_user()
 
@@ -115,19 +132,19 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator):
 
             # We will filter out any of the new charges from the existing list. This will
             # ensure any overlap is not duplicated.
-            new_charge_ids: Set(int) = set([charge.id for charge in new_charges])
+            new_charge_ids: Set[int | None] = set([charge.id for charge in new_charges])
             # A full history replaces what we had, so removed charges are dropped
             previous_charges = [] if is_full_history else self.home_charges
             combined_home_charges: List[Charge] = new_charges + [
                 charge for charge in previous_charges if charge.id not in new_charge_ids
             ]
             # A charge created while we were paging can be returned twice
-            seen_ids = set()
+            seen_ids: Set[int] = set()
             combined_home_charges = [
                 charge
                 for charge in combined_home_charges
                 if charge.id is None
-                or not (charge.id in seen_ids or seen_ids.add(charge.id))
+                or not (charge.id in seen_ids or seen_ids.add(charge.id))  # type: ignore[func-returns-value]
             ]
 
             _LOGGER.debug(
@@ -144,20 +161,22 @@ Updated Charges: %s\nCombined Charges: %s",
 
             # Create a dictionary so that we can track the last charge for each
             # pod, used o calculate the cost of the last charge
-            last_completed_charges_dict: Dict[str, Charge] = {}
+            last_completed_charges_dict: Dict[int | None, Charge | None] = {}
             for key in new_pods_by_id:
                 last_completed_charges_dict[key] = None
 
             for charge in combined_home_charges:
                 unit_id = charge.pod.id
-                pod: Pod = new_pods_by_id.get(unit_id, None)
+                pod = new_pods_by_id.get(unit_id, None)
 
                 if pod is None:
                     continue
 
                 pod.charges.append(charge)
-                pod.total_kwh = pod.total_kwh + charge.kwh_used
-                pod.total_charge_seconds = pod.total_charge_seconds + charge.duration
+                pod.total_kwh = pod.total_kwh + (charge.kwh_used or 0)
+                pod.total_charge_seconds = pod.total_charge_seconds + (
+                    charge.duration or 0
+                )
 
                 charge_cost = charge.energy_cost or 0
                 pod.total_cost = pod.total_cost + charge_cost
@@ -167,23 +186,25 @@ Updated Charges: %s\nCombined Charges: %s",
                     # If either there is no 'last charge' for this pod, or this charge
                     # is more recent than the last one we found, set the last charge
                     # cost and update our dictionary
-                    if last_completed_charges_dict.get(pod.unit_id, None) is None or (
-                        charge.ends_at
-                        > last_completed_charges_dict[pod.unit_id].ends_at
-                        and charge.energy_cost is not None
+                    previous = last_completed_charges_dict.get(pod.unit_id, None)
+                    if (
+                        previous is None
+                        or previous.ends_at is None
+                        or (
+                            charge.ends_at > previous.ends_at
+                            and charge.energy_cost is not None
+                        )
                     ):
                         last_completed_charges_dict[pod.unit_id] = charge
                         setattr(pod, "last_charge_cost", charge.energy_cost)
                 elif len(pod.charges) == 1:
                     # Only the latest charge can be current, older open ones are stale
-                    pod.current_kwh = charge.kwh_used
+                    pod.current_kwh = charge.kwh_used or 0.0
 
             self.pods = list(new_pods_by_id.values())
             # Only move on once the refresh has succeeded, so nothing is skipped
             self._newest_charge_id = newest_charge_id
 
-            if self.online is False:
-                _LOGGER.info("Connection to Pod Point re-established.")
             self.online = True
 
             return self.pods  # sets coordinator.data
@@ -191,35 +212,72 @@ Updated Charges: %s\nCombined Charges: %s",
         except UpdateFailed:
             raise
 
-        except ApiConnectionError as exception:
-            if self.online is not False:
-                _LOGGER.warning("Unable to connect to Pod Point. (%s)", exception)
-
-            self.online = False
-            _LOGGER.debug(exception)
-
-            raise UpdateFailed(
-                "Unable to connect to Pod Point. Retrying"
-            ) from exception
-
+        # The coordinator logs once when updates start failing, and once on recovery.
+        # Exception text can hold URLs and response bodies, so only the type is shown.
         except (AuthError, SessionError) as exception:
-            _LOGGER.debug("Recommending re-auth: %s", exception)
+            _LOGGER.debug("Recommending re-auth: %s", type(exception).__name__)
 
             raise ConfigEntryAuthFailed(
-                "There was a problem logging in with your account."
+                translation_domain=DOMAIN, translation_key="auth_failed"
             ) from exception
-        except Exception as exception:
-            _LOGGER.warning(
-                "Recieved an unexpected exception when updating data from Pod Point. \
-If this issue persists, please contact the developer."
-            )
-            _LOGGER.exception(exception)
-            raise UpdateFailed() from exception
 
-    def __group_pods_by_unit_id(self, pods: List[Pod] = None) -> Dict[int, Pod]:
+        # Pod Point could not be reached, or reported a temporary server error
+        except (ApiConnectionError, aiohttp.ClientError, TimeoutError) as exception:
+            self.online = False
+
+            raise UpdateFailedUnreachable(
+                translation_domain=DOMAIN, translation_key="cannot_connect"
+            ) from exception
+
+        # APIError is a response which is not JSON or is malformed. Auth errors are
+        # subclasses of it, so they are handled above.
+        except APIError as exception:
+            self.online = False
+
+            raise UpdateFailed(
+                translation_domain=DOMAIN, translation_key="cannot_connect"
+            ) from exception
+
+        except Exception as exception:
+            _LOGGER.debug("Unexpected error from Pod Point", exc_info=True)
+            raise UpdateFailed(
+                translation_domain=DOMAIN,
+                translation_key="unexpected_error",
+                translation_placeholders={"error": type(exception).__name__},
+            ) from exception
+
+    async def async_send_command[_T](self, command: Awaitable[_T]) -> _T:
+        """Await a command sent to Pod Point, raising errors suitable for the user."""
+        try:
+            return await command
+        except (AuthError, SessionError) as exception:
+            if self.config_entry is not None:
+                self.config_entry.async_start_reauth(self.hass)
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="auth_failed"
+            ) from exception
+        except (ApiConnectionError, aiohttp.ClientError, TimeoutError) as exception:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="cannot_connect"
+            ) from exception
+        except APIError as exception:
+            # An error with a success status is an unreadable reply, not a rejection
+            unreadable = exception.status is not None and 200 <= exception.status < 300
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="cannot_connect" if unreadable else "command_rejected",
+            ) from exception
+        except ChargeOverrideValidationError as exception:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="command_rejected"
+            ) from exception
+
+    def __group_pods_by_unit_id(
+        self, pods: List[Pod] | None = None
+    ) -> Dict[int | None, Pod]:
         """Given a list of pods, will return a dictionary { pod.unit_id: pod, *** }.
         If no pods are passed, will perfom on self.pods"""
-        pod_dict: Dict[int, Pod] = {}
+        pod_dict: Dict[int | None, Pod] = {}
 
         if pods is None:
             pods = self.pods
@@ -232,7 +290,7 @@ If this issue persists, please contact the developer."
 
     async def __fetch_home_charges(
         self, all_charges: bool = True
-    ) -> Tuple[List[Charge], bool, int]:
+    ) -> Tuple[List[Charge], bool, int | None]:
         """Fetch either all charges for a user, or progressively paginate until you have the latest
         set of charges. Filtered to only include 'home' charges.
 
@@ -247,7 +305,7 @@ If this issue persists, please contact the developer."
         # Fetch charges until we reach the newest one we have seen, and any which were
         # still in progress, to reduce load on the Pod Point servers
         # An open charge which is not the latest for its pod is stale, and ignored
-        latest_by_pod = {}
+        latest_by_pod: Dict[int | None, Charge] = {}
         for charge in self.home_charges:
             latest_by_pod.setdefault(charge.pod.id, charge)
         wanted_ids = {self._newest_charge_id} | {
@@ -305,7 +363,7 @@ If this issue persists, please contact the developer."
 
         return fetch_all_charges
 
-    def __combine_pods(self, new_pods_by_id: Dict[str, Pod]) -> List[Pod]:
+    def __combine_pods(self, new_pods_by_id: Dict[int | None, Pod]) -> List[Pod]:
         """Given a new set of pods, combine them with the existing pod data to create a new list"""
         new_pods: List[Pod] = []
 
@@ -325,8 +383,13 @@ If this issue persists, please contact the developer."
 
     def __process_repair_notification(
         self, hass: HomeAssistant, firmware: Firmware, pod: Pod
-    ):
+    ) -> None:
         if firmware.update_available:
+            # Home Assistant removes the issue along with the config entry
+            entry_kwargs: Dict[str, Any] = {}
+            if ISSUES_HAVE_CONFIG_ENTRY and self.config_entry is not None:
+                entry_kwargs["config_entry_id"] = self.config_entry.entry_id
+
             ir.async_create_issue(
                 hass,
                 DOMAIN,
@@ -336,7 +399,8 @@ If this issue persists, please contact the developer."
                 learn_more_url="https://pod-point.com/electric-car-news",
                 severity=ir.IssueSeverity.WARNING,
                 translation_key="firmware_update",
-                translation_placeholders={"ppid": pod.ppid},
+                translation_placeholders={"ppid": str(pod.ppid)},
+                **entry_kwargs,
             )
         else:
             ir.async_delete_issue(hass, DOMAIN, f"firmware_update_{pod.ppid}")
@@ -351,11 +415,13 @@ If this issue persists, please contact the developer."
             return await self.api.async_get_all_pods()
 
     async def __async_group_pods(
-        self, new_pods, new_pods_by_id
-    ) -> Tuple[List[Pod], Dict[str, Pod]]:
+        self, new_pods: List[Pod], new_pods_by_id: Dict[int | None, Pod]
+    ) -> Tuple[List[Pod], Dict[int | None, Pod]]:
         # Attempt to update our new pods with additional data from the existing pods.
         # This allows us to query less data each refresh, kinder on the Pod Point APIs.
-        if self.data is None:  # First run, we already have the full data
+        if (
+            cast(List[Pod] | None, self.data) is None
+        ):  # First run, we already have the full data
             return (new_pods, new_pods_by_id)
 
         if not self.__pods_match(new_pods=new_pods):
@@ -366,7 +432,9 @@ If this issue persists, please contact the developer."
                 self.hass.config_entries.async_schedule_reload(
                     self.config_entry.entry_id
                 )
-            raise UpdateFailed("The pods on this Pod Point account have changed")
+            raise UpdateFailed(
+                translation_domain=DOMAIN, translation_key="pods_changed"
+            )
 
         # Created an updated list of pods combining old and new data
         _LOGGER.debug("Combining new and old pods")
@@ -376,8 +444,8 @@ If this issue persists, please contact the developer."
         return (new_pods, new_pods_by_id)
 
     async def __async_refresh_firmware(
-        self, new_pods: List[Pod], new_pods_by_id: Dict[str, Pod]
-    ) -> Dict[str, Pod]:
+        self, new_pods: List[Pod], new_pods_by_id: Dict[int | None, Pod]
+    ) -> Dict[int | None, Pod]:
         _LOGGER.debug("=== FIRMWARE STATUS UPDATE ===")
 
         for pod in new_pods:
@@ -403,8 +471,8 @@ If this issue persists, please contact the developer."
         return new_pods_by_id
 
     async def __async_update_pod_connection_status(
-        self, new_pods_by_id: Dict[str, Pod]
-    ) -> Dict[str, Pod]:
+        self, new_pods_by_id: Dict[int | None, Pod]
+    ) -> Dict[int | None, Pod]:
         _LOGGER.debug("=== POD CONNECTION STATUS UPDATE ===")
 
         # flat_pods = [item for row in new_pods_by_id.values() for item in row]

@@ -12,14 +12,6 @@ VERSION = integration_version
 ATTRIBUTION = "Data provided by https://pod-point.com/"
 ISSUE_URL = "https://github.com/mattrayner/pod-point-home-assistant-component/issues"
 
-# Icons
-ICON_1C = "mdi:ev-plug-type1"
-ICON_2C = "mdi:ev-plug-type2"
-ICON = ICON_2C
-ICON_EV_STATION = "mdi:ev-station"
-
-SWITCH_ICON = ICON_EV_STATION
-
 # Platforms
 BINARY_SENSOR = "binary_sensor"
 SENSOR = "sensor"
@@ -36,9 +28,7 @@ CONF_ENABLED = "enabled"
 CONF_EMAIL = "email"
 CONF_PASSWORD = "password"
 CONF_REFRESH_TOKEN = "refresh_token"
-CONF_SCAN_INTERVAL = "scan_interval"
 DEFAULT_SCAN_INTERVAL = 300
-MIN_SCAN_INTERVAL = 30
 CONF_HTTP_DEBUG = "http_debug"
 DEFAULT_HTTP_DEBUG = False
 CONF_CURRENCY = "currency"

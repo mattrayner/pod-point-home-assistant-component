@@ -10,6 +10,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from podpointclient.factories import ChargeFactory, FirmwareFactory, PodFactory
+from podpointclient.pod import Firmware
 from podpointclient.schedule import Schedule, ScheduleStatus
 import pytest
 from pytest_homeassistant_custom_component.common import (
@@ -19,7 +20,7 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.pod_point.const import (
     CONF_REFRESH_TOKEN,
-    CONF_SCAN_INTERVAL,
+    CONF_CURRENCY,
     DOMAIN,
     SERVICE_STOP_CHARGE_NOW,
 )
@@ -146,7 +147,7 @@ async def test_added_pod_reloads_entry(hass, bypass_get_data):
     entry.add_to_hass(hass)
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    old_coordinator = hass.data[DOMAIN][entry.entry_id]
+    old_coordinator = entry.runtime_data
 
     other = {**POD_COMPLETE_FIXTURE, "id": 1, "unit_id": 1, "ppid": "PSL-2"}
     with patch(
@@ -158,7 +159,7 @@ async def test_added_pod_reloads_entry(hass, bypass_get_data):
         await old_coordinator.async_refresh()
         await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     assert coordinator is not old_coordinator
     assert len(coordinator.data) == 2
     assert hass.states.get("switch.psl_2_charging_allowed") is not None
@@ -272,7 +273,7 @@ async def test_removed_pod(hass, bypass_get_data):
         await coordinator._async_update_data()
 
     reload.assert_called_once_with("test")
-    assert "have changed" in str(error.value)
+    assert error.value.translation_key == "pods_changed"
 
 
 @pytest.mark.parametrize("ended", [True, False])
@@ -302,9 +303,9 @@ async def test_one_balance_and_repair_issue_per_pod(hass, bypass_get_data):
     for ppid in ("PSL-123456", "PSL-2"):
         assert registry.async_get_issue(DOMAIN, f"firmware_update_{ppid}")
 
-    hass.data[DOMAIN] = {"test": coordinator}
     add = Mock()
-    await sensor_setup(hass, Mock(entry_id="test", options={}), add)
+    entry = Mock(entry_id="test", options={}, runtime_data=coordinator)
+    await sensor_setup(hass, entry, add)
     balances = [
         each
         for each in add.call_args.args[0]
@@ -332,29 +333,28 @@ async def test_rejected_charge_mode(hass, bypass_get_data, method):
 
 
 async def test_rejected_stop_charge_now(hass):
-    coordinator = Mock(pods=[Mock()])
+    async def send(command):
+        return await command
+
+    coordinator = Mock(pods=[Mock()], async_send_command=send)
     coordinator.api.async_delete_charge_override = AsyncMock(return_value=False)
 
     with pytest.raises(PodPointServiceException):
         await handle_stop_charge_now(hass, coordinator, Mock())
 
 
-async def test_scan_interval_minimum(hass, bypass_get_data):
-    """A previously saved short interval is raised to the minimum"""
+async def test_stored_scan_interval_ignored(hass, bypass_get_data):
+    """An interval saved by an earlier version loads fine and has no effect"""
     entry = MockConfigEntry(
-        domain=DOMAIN, data=MOCK_CONFIG, options={CONF_SCAN_INTERVAL: 5}
+        domain=DOMAIN, data=MOCK_CONFIG, options={"scan_interval": 30}
     )
     entry.add_to_hass(hass)
-    await hass.config_entries.async_setup(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    assert hass.data[DOMAIN][entry.entry_id].update_interval.total_seconds() == 30
+    assert entry.runtime_data.update_interval == timedelta(seconds=300)
 
     flow = await hass.config_entries.options.async_init(entry.entry_id)
-    assert flow["data_schema"]({})[CONF_SCAN_INTERVAL] == 30
-    with pytest.raises(InvalidData):
-        await hass.config_entries.options.async_configure(
-            flow["flow_id"], {CONF_SCAN_INTERVAL: 29}
-        )
+    assert "scan_interval" not in flow["data_schema"]({})
 
 
 async def test_schedules_use_home_assistant_time_zone(hass, bypass_get_data, freezer):
@@ -385,7 +385,7 @@ async def test_failed_refresh_keeps_paging_anchor(hass, bypass_get_data):
     """Charges from a failed refresh are fetched again"""
     coordinator = await refreshed(hass, [charge(1)])
     broken = charge(3)
-    broken.kwh_used = None
+    broken.pod = None
     coordinator.api.async_get_charges = AsyncMock(side_effect=[[broken], [charge(1)]])
 
     await coordinator.async_refresh()
@@ -427,7 +427,7 @@ async def set_up(hass, data=MOCK_CONFIG):
 async def test_rotated_refresh_token_is_saved(hass, bypass_get_data):
     """A new token is stored, unless reauthentication already replaced it"""
     entry = await set_up(hass, {**MOCK_CONFIG, CONF_REFRESH_TOKEN: "old"})
-    save = hass.data[DOMAIN][entry.entry_id].api.auth._on_refresh_token
+    save = entry.runtime_data.api.auth._on_refresh_token
 
     save("new")
     assert entry.data[CONF_REFRESH_TOKEN] == "new"
@@ -441,14 +441,14 @@ async def test_rotated_refresh_token_is_saved(hass, bypass_get_data):
 
 async def test_options_change_reloads(hass, bypass_get_data):
     entry = await set_up(hass)
-    old_coordinator = hass.data[DOMAIN][entry.entry_id]
+    old_coordinator = entry.runtime_data
 
-    hass.config_entries.async_update_entry(entry, options={CONF_SCAN_INTERVAL: 60})
+    hass.config_entries.async_update_entry(entry, options={CONF_CURRENCY: "EUR"})
     await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     assert coordinator is not old_coordinator
-    assert coordinator.update_interval == timedelta(seconds=60)
+    assert coordinator.config_entry.options[CONF_CURRENCY] == "EUR"
 
 
 async def test_stop_charge_now_service(hass, bypass_get_data):
@@ -480,3 +480,119 @@ async def test_current_energy_from_latest_charge(
     coordinator = await refreshed(hass, [latest, stale])
 
     assert coordinator.data[0].current_kwh == expected
+
+
+async def test_no_personal_data_in_attributes(hass, bypass_get_data):
+    """No entity exposes account details or the home's location"""
+    entry = await set_up(hass)
+    # The balance sensor only has attributes after an update
+    entry.runtime_data.async_update_listeners()
+    await hass.async_block_till_done()
+
+    personal = {
+        "uuid",
+        "user_id",
+        "uid",
+        "email",
+        "first_name",
+        "last_name",
+        "billing_address",
+        "phone",
+        "mobile",
+        "vehicle",
+        "unit",
+        "location",
+        "lat",
+        "lng",
+        "address_id",
+        "address1",
+        "address2",
+        "town",
+        "postcode",
+        "country",
+    }
+
+    def keys(value):
+        if isinstance(value, dict):
+            for key, item in value.items():
+                # Charge schedules have their own uid, which is not the account's
+                if key != "charge_schedules":
+                    yield key
+                    yield from keys(item)
+        elif isinstance(value, list):
+            for item in value:
+                yield from keys(item)
+
+    states = hass.states.async_all()
+    assert any("account" in state.attributes for state in states)
+    assert any("ppid" in state.attributes for state in states)
+    for state in states:
+        assert not personal & set(keys(dict(state.attributes))), state.entity_id
+        assert "podpoint@example.com" not in str(state.attributes), state.entity_id
+
+
+async def test_null_charge_values_count_as_zero(hass, bypass_get_data):
+    """Pod Point can send null energy and duration for a charge"""
+    empty = charge(1, ended=False)
+    empty.kwh_used = None
+    empty.duration = None
+
+    coordinator = await refreshed(hass, [empty])
+
+    assert coordinator.last_update_success
+    assert coordinator.data[0].total_kwh == 0
+    assert coordinator.data[0].total_charge_seconds == 0
+    assert coordinator.data[0].current_kwh == 0
+
+
+async def test_schedule_without_end_day(hass, bypass_get_data):
+    coordinator = await subject_with_data(hass)
+    entity = PodPointEntity(coordinator, Mock(), 0)
+    coordinator.data[0].charge_schedules = [
+        Schedule(day, "00:00:00", None, "07:00:00", ScheduleStatus(is_active=True))
+        for day in range(1, 8)
+    ]
+
+    assert entity.charging_allowed is False
+
+
+async def test_current_energy_without_start_time(hass, bypass_get_data):
+    coordinator = await subject_with_data(hass)
+    entity = PodPointCurrentEnergySensor(coordinator, Mock(), 0)
+    open_charge = charge(1, ended=False)
+    open_charge.starts_at = None
+    coordinator.data[0].charges = [open_charge]
+
+    assert entity.last_reset is None
+
+
+async def test_balance_unavailable_without_account(hass, bypass_get_data):
+    coordinator = await subject_with_data(hass)
+    entity = PodPointAccountBalanceEntity(coordinator, Mock())
+    assert entity.available
+
+    for user in (Mock(account=None), None):
+        coordinator.user = user
+
+        assert not entity.available
+        assert entity.native_value is None
+        assert entity.native_unit_of_measurement is None
+        assert entity.unique_id is None
+
+        add = Mock()
+        await sensor_setup(hass, Mock(runtime_data=coordinator), add)
+        assert not any(
+            isinstance(item, PodPointAccountBalanceEntity)
+            for item in add.call_args.args[0]
+        )
+
+
+async def test_missing_firmware_details(hass, bypass_get_data):
+    coordinator = await subject_with_data(hass)
+    entity = PodUpdateEntity(coordinator, UPDATE_ENTITY_TYPES, Mock(), 0)
+    coordinator.data[0].firmware = Firmware({"update_status": {}})
+    coordinator.data[0].firmware.update_status = Mock(is_update_available=True)
+
+    assert entity.latest_version is None
+    assert entity.serial_number == coordinator.data[0].ppid
+    assert PodPointEntity.compare_state(None, None) is None

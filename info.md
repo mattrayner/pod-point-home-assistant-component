@@ -7,7 +7,9 @@
 [![GitHub Activity][commits-shield]][commits]
 [![License][license-shield]](LICENSE)
 
+<!-- ha-marketplace:exclude-start -->
 [![hacs][hacsbadge]][hacs]
+<!-- ha-marketplace:exclude-end -->
 ![Project Maintenance][maintenance-shield]
 [![BuyMeCoffee][buymecoffeebadge]][buymecoffee]
 
@@ -52,10 +54,20 @@ Service | Params
 ![example][chargetimeimg]
 
 {% if not installed %}
+<!-- ha-marketplace:exclude-start -->
 ## Installation
 
+### Home Assistant Marketplace (Home Assistant 2026.11 or later)
+
+1. Go to **Settings** > **Marketplace**, search for 'Pod Point' and select **Install**.
+1. Follow the setup flow which opens.
+
+### HACS (Home Assistant 2026.10 or earlier)
+
 1. Click install.
+1. Restart Home Assistant.
 1. In the HA UI go to "Configuration" -> "Integrations" click "+" and search for "Pod Point".
+<!-- ha-marketplace:exclude-end -->
 
 {% endif %}
 
@@ -63,7 +75,7 @@ Service | Params
 
 > **NOTE:** Due to a breaking change in version 1.0.0, upgrading from previous versions (<= 0.4.4) will cause devices to be duplicated. This can be fixed by removing the configuration and then re-adding.
 
-Once you have installed either manually or via HACS, restart your home assistant instance and then setup the component by either choosing 'Add integration' and search for 'Pod Point', or through using an auto-discovered Pod on the integrations screen.
+Once you have installed the component (restart Home Assistant first if you installed it manually, or via HACS), setup the component by either choosing 'Add integration' and search for 'Pod Point', or through using an auto-discovered Pod on the integrations screen.
 
 ### Auto-discovered Pods
 

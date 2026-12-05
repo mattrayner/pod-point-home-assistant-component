@@ -1,0 +1,66 @@
+"""Diagnostics support for Pod Point."""
+
+from typing import Any, Dict
+
+from homeassistant.components.diagnostics import async_redact_data
+from homeassistant.core import HomeAssistant
+from podpointclient.pod import Pod
+
+from .const import CONF_EMAIL, CONF_PASSWORD, CONF_REFRESH_TOKEN
+from .coordinator import PodPointConfigEntry
+
+TO_REDACT = {CONF_EMAIL, CONF_PASSWORD, CONF_REFRESH_TOKEN}
+
+
+def _pod_diagnostics(pod: Pod) -> Dict[str, Any]:
+    """Pick the fields which help with debugging.
+
+    Pod data holds the home's location and serial numbers, so fields are chosen
+    one by one rather than redacted from the whole.
+    """
+    status = pod.connectivity_status
+    override = pod.charge_override
+
+    return {
+        "model": pod.model.name,
+        "firmware_version": pod.firmware.firmware_version if pod.firmware else None,
+        "update_available": pod.firmware.update_available if pod.firmware else None,
+        "statuses": [item.key_name for item in pod.statuses],
+        "connectivity_status": status.connectivity_status if status else None,
+        "charging_state": pod.charging_state,
+        "charge_mode": pod.charge_mode,
+        "charge_override_ends_at": override.ends_at if override else None,
+        "charge_schedules": [
+            {
+                "start_day": schedule.start_day,
+                "start_time": schedule.start_time,
+                "end_day": schedule.end_day,
+                "end_time": schedule.end_time,
+                "is_active": schedule.is_active,
+            }
+            for schedule in pod.charge_schedules
+        ],
+        "last_message_at": pod.last_message_at,
+        "charge_count": len(pod.charges),
+    }
+
+
+async def async_get_config_entry_diagnostics(
+    hass: HomeAssistant, entry: PodPointConfigEntry
+) -> Dict[str, Any]:
+    """Return diagnostics for a config entry."""
+    coordinator = entry.runtime_data
+
+    return {
+        "entry": {
+            "data": async_redact_data(entry.data, TO_REDACT),
+            "options": dict(entry.options),
+        },
+        "last_update_success": coordinator.last_update_success,
+        "update_interval": (
+            coordinator.update_interval.total_seconds()
+            if coordinator.update_interval
+            else None
+        ),
+        "pods": [_pod_diagnostics(pod) for pod in coordinator.data],
+    }

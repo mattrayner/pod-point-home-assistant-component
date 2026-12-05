@@ -1,29 +1,39 @@
 """Binary sensor platform for pod_point."""
 
 import logging
-from typing import Any, Dict
+from typing import cast
 
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
     BinarySensorEntity,
 )
-from homeassistant.helpers.entity import EntityCategory
+from homeassistant.const import EntityCategory
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from podpointclient.pod import Pod
 
 from .const import ATTR_CONNECTION_STATE_ONLINE, ATTR_STATE, ATTRIBUTION, DOMAIN
-from .coordinator import PodPointDataUpdateCoordinator
+from .coordinator import PodPointConfigEntry, PodPointDataUpdateCoordinator
 from .entity import PodPointEntity
 
 _LOGGER: logging.Logger = logging.getLogger(__package__)
 
+# Data is fetched by the coordinator, so entity updates need no limit
+PARALLEL_UPDATES = 0
 
-async def async_setup_entry(hass, entry, async_add_devices):
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: PodPointConfigEntry,
+    async_add_devices: AddEntitiesCallback,
+) -> None:
     """Setup binary_sensor platform."""
-    coordinator: PodPointDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator: PodPointDataUpdateCoordinator = entry.runtime_data
     # Handle coordinator offline on boot - no data will be populated
     if coordinator.online is False:
         return
 
-    sensors = []
+    sensors: list[BinarySensorEntity] = []
     for i in range(len(coordinator.data)):
         cable_sensor = PodPointCableConnectionSensor(coordinator, entry, i)
         cable_sensor.pod_id = i
@@ -40,15 +50,15 @@ class PodPointCableConnectionSensor(PodPointEntity, BinarySensorEntity):
     """pod_point cable connection class."""
 
     _attr_has_entity_name = True
-    _attr_name = "Cable Status"
+    _attr_translation_key = "cable_status"
     _attr_device_class = BinarySensorDeviceClass.PLUG
 
     @property
-    def unique_id(self):
+    def unique_id(self) -> str:
         return f"{super().unique_id}_cable_status"
 
     @property
-    def is_on(self):
+    def is_on(self) -> bool:
         """Return true if the binary_sensor is on."""
         return self.connected
 
@@ -57,18 +67,18 @@ class PodPointCloudConnectionSensor(PodPointEntity, BinarySensorEntity):
     """pod_point cloud connection class."""
 
     _attr_has_entity_name = True
-    _attr_name = "Cloud Connection"
+    _attr_translation_key = "cloud_connection"
     _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     @property
-    def unique_id(self):
+    def unique_id(self) -> str:
         return f"{super().unique_id}_cloud_connection"
 
     @property
-    def is_on(self):
+    def is_on(self) -> bool:
         """Return true if the binary_sensor is on."""
-        if self.pod is None:
+        if cast(Pod | None, self.pod) is None:
             return False
 
         if self.pod.connectivity_status is None:
@@ -78,12 +88,3 @@ class PodPointCloudConnectionSensor(PodPointEntity, BinarySensorEntity):
             self.pod.connectivity_status.connectivity_status
             == ATTR_CONNECTION_STATE_ONLINE
         )
-
-    @property
-    def icon(self):
-        """Return the icon of the sensor."""
-
-        if self.is_on:
-            return "mdi:cloud-check-variant"
-
-        return "mdi:cloud-off"

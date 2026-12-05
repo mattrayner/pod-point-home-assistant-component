@@ -59,8 +59,7 @@ async def setup_sensors(hass) -> List[PodPointSensor]:
     # Create a mock entry so we don't have to go through config flow
     config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
 
-    hass.data[DOMAIN] = {}
-    hass.data[DOMAIN][config_entry.entry_id] = coordinator
+    config_entry.runtime_data = coordinator
 
     mock = Mock()
 
@@ -92,26 +91,22 @@ async def test_status_pod_sensor(hass, bypass_get_data):
 
     assert SensorDeviceClass.ENUM == status.device_class
     assert "pod_point_12234_PSL-123456_status" == status.unique_id
-    assert "Status" == status.name
+    assert "status" == status.translation_key
     assert "charging" == status.native_value
 
-    assert "mdi:ev-plug-type2" == status.icon
+    assert status.icon is None
     assert "/api/pod_point/static/uc-03.png" == status.entity_picture
 
     status.pod.model.name = "XX-UC-XX-XX"
-    assert "mdi:ev-plug-type2" == status.icon
     assert "/api/pod_point/static/uc.png" == status.entity_picture
 
     status.pod.model.name = "XX-2C-XX-XX"
-    assert "mdi:ev-plug-type2" == status.icon
     assert "/api/pod_point/static/2c.png" == status.entity_picture
 
     status.pod.model.name = "XX-1C-XX-XX"
-    assert "mdi:ev-plug-type1" == status.icon
     assert "/api/pod_point/static/2c.png" == status.entity_picture
 
     status.pod.model.name = "XX-XX-XX-XX"
-    assert "mdi:ev-plug-type2" == status.icon
     assert "/api/pod_point/static/xx.png" == status.entity_picture
 
     assert [
@@ -150,17 +145,16 @@ async def test_total_energy_pod_sensor(hass, bypass_get_data):
 
     assert "pod_point_12234_PSL-123456_status_total_energy" == total_energy.unique_id
 
-    assert "Total Energy" == total_energy.name
+    assert "total_energy" == total_energy.translation_key
 
     assert SensorDeviceClass.ENERGY == total_energy.device_class
+    assert total_energy.icon is None
     assert SensorStateClass.TOTAL_INCREASING == total_energy.state_class
     assert 0.0 == total_energy.native_value
     assert UnitOfEnergy.KILO_WATT_HOUR == total_energy.native_unit_of_measurement
-    assert "mdi:lightning-bolt-outline" == total_energy.icon
     assert False == total_energy.is_on
 
     total_energy.extra_attrs[ATTR_STATE] = "charging"
-    assert "mdi:lightning-bolt" == total_energy.icon
     assert True == total_energy.is_on
 
     assert total_energy.options is None
@@ -178,15 +172,14 @@ async def test_current_energy_pod_sensor(hass, bypass_get_data):
         == current_energy.unique_id
     )
 
-    assert "Current Energy" == current_energy.name
+    assert "current_energy" == current_energy.translation_key
 
     assert SensorDeviceClass.ENERGY == current_energy.device_class
+    assert current_energy.icon is None
     assert SensorStateClass.TOTAL == current_energy.state_class
     assert 0.0 == current_energy.native_value
-    assert "mdi:car-electric" == current_energy.icon
 
     current_energy.extra_state_attributes[ATTR_STATE] = "foo"
-    assert "mdi:car" == current_energy.icon
 
     assert current_energy.options is None
 
@@ -200,7 +193,7 @@ async def test_total_charge_time_pod_sensor(hass, bypass_get_data):
 
     assert "pod_point_12234_PSL-123456_charge_time" == charge_time.unique_id
 
-    assert "Completed Charge Time" == charge_time.name
+    assert "completed_charge_time" == charge_time.translation_key
 
     assert "duration" == charge_time.device_class
     assert 0 == charge_time.native_value
@@ -209,7 +202,6 @@ async def test_total_charge_time_pod_sensor(hass, bypass_get_data):
         "long": "0s",
         "raw": 0,
     } == charge_time.extra_state_attributes
-    assert "mdi:timer" == charge_time.icon
 
     charge_time.pod.total_charge_seconds = 61
     assert 61 == charge_time.native_value
@@ -261,7 +253,7 @@ async def test_total_cost_pod_sensor(hass, bypass_get_data):
 
     assert "pod_point_12234_PSL-123456_total_cost" == total_cost.unique_id
 
-    assert "Total Cost" == total_cost.name
+    assert "total_cost" == total_cost.translation_key
 
     assert "monetary" == total_cost.device_class
     assert 0 == total_cost.native_value
@@ -271,7 +263,6 @@ async def test_total_cost_pod_sensor(hass, bypass_get_data):
         "formatted": "0.0 GBP",
         "raw": 0,
     } == total_cost.extra_state_attributes
-    assert "mdi:cash-multiple" == total_cost.icon
 
     total_cost.pod.total_cost = 61
     assert 0.61 == total_cost.native_value
@@ -323,7 +314,7 @@ async def test_last_charge_cost_pod_sensor(hass, bypass_get_data):
         "pod_point_12234_PSL-123456_last_complete_charge_cost" == last_charge.unique_id
     )
 
-    assert "Last Completed Charge Cost" == last_charge.name
+    assert "last_completed_charge_cost" == last_charge.translation_key
 
     assert "monetary" == last_charge.device_class
     assert 0 == last_charge.native_value
@@ -333,7 +324,6 @@ async def test_last_charge_cost_pod_sensor(hass, bypass_get_data):
         "formatted": "0.0 GBP",
         "raw": 0,
     } == last_charge.extra_state_attributes
-    assert "mdi:cash" == last_charge.icon
 
     assert 0.0 == last_charge.native_value
     assert {
@@ -364,12 +354,11 @@ async def test_balance_sensor(hass, bypass_get_data):
 
     assert "1a756c9b-dfac-4c2a-ba13-9cdcc2399366" == balance.unique_id
 
-    assert "Pod Point Balance" == balance.name
+    assert "account_balance" == balance.translation_key
 
     assert "monetary" == balance.device_class
     assert 1.73 == balance.native_value
     assert balance.extra_state_attributes is None
-    assert "mdi:account-cash" == balance.icon
 
     balance.user.account.balance = 9945
     assert 99.45 == balance.native_value
@@ -387,12 +376,11 @@ async def test_charge_override_sensor(hass, bypass_get_data):
 
     assert "pod_point_12234_PSL-123456_override_end_time" == override.unique_id
 
-    assert "Charge Override End Time" == override.name
+    assert "charge_override_end_time" == override.translation_key
 
     assert SensorDeviceClass.TIMESTAMP == override.device_class
     assert override.native_value is None
     assert override.extra_state_attributes == {"charge_override": None}
-    assert "mdi:battery-clock" == override.icon
 
     ends_at = datetime.now().astimezone() + timedelta(hours=3)
 
@@ -417,12 +405,11 @@ async def test_charge_mode_value_sensor(hass, bypass_get_data):
 
     assert "pod_point_12234_PSL-123456_charge_mode" == mode.unique_id
 
-    assert "Charge Mode" == mode.name
+    assert "charge_mode" == mode.translation_key
 
     assert "enum" == mode.device_class
     assert "Smart" == mode.native_value
     assert mode.extra_state_attributes == {"charge_override": None}
-    assert "mdi:car-clock" == mode.icon
 
 
 @pytest.mark.asyncio
@@ -434,9 +421,10 @@ async def test_signal_strength_sensor(hass, bypass_get_data):
 
     assert "pod_point_12234_PSL-123456_signal_strength" == signal_strength.unique_id
 
-    assert "Signal Strength" == signal_strength.name
+    assert "signal_strength" == signal_strength.translation_key
 
     assert SensorDeviceClass.SIGNAL_STRENGTH == signal_strength.device_class
+    assert signal_strength.icon is None
     assert 0 == signal_strength.native_value
     assert signal_strength.extra_state_attributes == {
         "attribution": "Data provided by https://pod-point.com/",
@@ -444,7 +432,6 @@ async def test_signal_strength_sensor(hass, bypass_get_data):
         "integration": "pod_point",
         "signal_strength": 0,
     }
-    assert "mdi:wifi-strength-1" == signal_strength.icon
 
 
 @pytest.mark.asyncio
@@ -456,7 +443,7 @@ async def test_last_message_sensor(hass, bypass_get_data):
 
     assert "pod_point_12234_PSL-123456_last_message_at" == last_message.unique_id
 
-    assert "Last Message Received" == last_message.name
+    assert "last_message_received" == last_message.translation_key
 
     assert SensorDeviceClass.TIMESTAMP == last_message.device_class
     assert None == last_message.native_value
@@ -465,4 +452,3 @@ async def test_last_message_sensor(hass, bypass_get_data):
         "integration": "pod_point",
         "last_message_received": None,
     }
-    assert "mdi:message-text-clock" == last_message.icon
