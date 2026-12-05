@@ -58,6 +58,16 @@ class PodPointCableConnectionSensor(PodPointEntity, BinarySensorEntity):
         return f"{super().unique_id}_cable_status"
 
     @property
+    def available(self) -> bool:
+        """Unavailable while the pod reports itself as not online."""
+        status = self.pod.connectivity_status
+        offline = status is not None and status.connectivity_status not in (
+            None,
+            ATTR_CONNECTION_STATE_ONLINE,
+        )
+        return super().available and not offline
+
+    @property
     def is_on(self) -> bool:
         """Return true if the binary_sensor is on."""
         return self.connected

@@ -68,7 +68,9 @@ rules:
   icon-translations: done
   reconfiguration-flow: done
   repair-issues: done
-  stale-devices: done
+  stale-devices:
+    status: done
+    comment: Removed after the pod is missing from three successful refreshes in a row.
   # Platinum
   async-dependency: done
   inject-websession: done

@@ -159,10 +159,14 @@ async def test_total_energy_pod_sensor(hass, bypass_get_data):
     assert SensorStateClass.TOTAL_INCREASING == total_energy.state_class
     assert 0.0 == total_energy.native_value
     assert UnitOfEnergy.KILO_WATT_HOUR == total_energy.native_unit_of_measurement
-    assert False == total_energy.is_on
+    assert True is total_energy.is_on
 
-    total_energy.extra_attrs[ATTR_STATE] = "charging"
-    assert True == total_energy.is_on
+    # A pending command does not unplug the car
+    total_energy.extra_attrs[ATTR_STATE] = "pending"
+    assert True is total_energy.is_on
+
+    total_energy.pod.statuses[0].key_name = "available"
+    assert False is total_energy.is_on
 
     assert total_energy.options is None
 
@@ -185,8 +189,6 @@ async def test_current_energy_pod_sensor(hass, bypass_get_data):
     assert current_energy.icon is None
     assert SensorStateClass.TOTAL == current_energy.state_class
     assert 0.0 == current_energy.native_value
-
-    current_energy.extra_state_attributes[ATTR_STATE] = "foo"
 
     assert current_energy.options is None
 

@@ -334,6 +334,10 @@ async def test_stale_devices_are_removed(hass, bypass_get_data):
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
+    assert registry.async_get(gone.id) is not None
+    await entry.runtime_data.async_refresh()
+    await entry.runtime_data.async_refresh()
+
     assert registry.async_get(gone.id) is None
     assert registry.async_get(current.id) is not None
     assert not await async_remove_config_entry_device(hass, entry, current)
@@ -417,6 +421,8 @@ async def test_stale_device_removal_avoids_removed_api(hass, bypass_get_data):
     ) as update_device:
         await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
+        await entry.runtime_data.async_refresh()
+        await entry.runtime_data.async_refresh()
 
     remove.assert_any_call(gone.id)
     assert not any(

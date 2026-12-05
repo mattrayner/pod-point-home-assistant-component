@@ -159,7 +159,11 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
     @property
     def available(self) -> bool:
         typed_coordinator: PodPointDataUpdateCoordinator = self.coordinator
-        return super().available and typed_coordinator.online is True
+        return (
+            super().available
+            and typed_coordinator.online is True
+            and self.pod.id not in typed_coordinator.missing_pod_ids
+        )
 
     @property
     def device_info(self) -> DeviceInfo:
@@ -346,12 +350,16 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
     @property
     def connected(self) -> bool:
         """Returns true if pod is connected to a vehicle"""
-        status = self.extra_state_attributes.get(ATTR_STATE, "")
-        return status in (
-            CHARGING_FLAG,
-            ATTR_STATE_CONNECTED_WAITING,
-            ATTR_STATE_SUSPENDED_EV,
-            ATTR_STATE_SUSPENDED_EVSE,
+        # Read from the pod, as the derived state can be hidden by a pending command
+        return any(
+            self.compare_state(None, status.key_name)
+            in (
+                CHARGING_FLAG,
+                ATTR_STATE_CONNECTED_WAITING,
+                ATTR_STATE_SUSPENDED_EV,
+                ATTR_STATE_SUSPENDED_EVSE,
+            )
+            for status in self.pod.statuses
         )
 
     @staticmethod
@@ -392,6 +400,10 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
             return None
 
         model_slug = self.__model_slug(model)
+        # An unfamiliar model name has no picture
+        if len(model_slug) < 2:
+            return None
+
         model_type = model_slug[0]
         model_id = model_slug[1]
 

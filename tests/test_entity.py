@@ -330,6 +330,9 @@ async def test_pod_point_entity(hass, bypass_get_data):
     entity.pod.model.name = "XX-UP-XX-XX"
     assert "/api/pod_point/static/uc.png" == entity.image
 
+    entity.pod.model.name = "SOLO3"
+    assert None == entity.image
+
     entity.pod.model.name = None
     assert None == entity.image
 
