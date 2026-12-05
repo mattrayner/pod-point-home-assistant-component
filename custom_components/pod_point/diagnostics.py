@@ -69,5 +69,6 @@ async def async_get_config_entry_diagnostics(
             if coordinator.update_interval
             else None
         ),
+        "charges": coordinator.charge_counts,
         "pods": [_pod_diagnostics(pod) for pod in coordinator.data],
     }

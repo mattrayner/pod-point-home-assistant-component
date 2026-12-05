@@ -440,3 +440,29 @@ async def test_charging_allowed_missing_times(
     entity.pod.charge_schedules = week(start_time, end_time, 1)
 
     assert False is entity.charging_allowed
+
+
+@pytest.mark.parametrize(
+    "charging_state,expected",
+    [
+        ("charging", "charging"),
+        ("CHARGING", "charging"),
+        ("suspended-evse", "suspended-evse"),
+        ("suspended-ev", "suspended-ev"),
+        (None, "connected-waiting-for-schedule"),
+    ],
+)
+async def test_charging_outside_the_schedule(
+    hass, bypass_get_data, charging_state, expected
+):
+    coordinator = await coordinator_with_data(hass)
+    pod = coordinator.data[0]
+    pod.charging_state = charging_state
+    pod.charge_override = None  # Smart charge mode
+    pod.last_message_at = None
+    config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
+
+    with patch.object(PodPointEntity, "charging_allowed", False):
+        entity = PodPointEntity(coordinator, config_entry, 0)
+
+    assert entity.extra_state_attributes[ATTR_STATE] == expected

@@ -25,11 +25,9 @@ from podpointclient.errors import (
 import voluptuous as vol
 
 from .const import (
-    CONF_CURRENCY,
     CONF_EMAIL,
     CONF_HTTP_DEBUG,
     CONF_PASSWORD,
-    DEFAULT_CURRENCY,
     DEFAULT_HTTP_DEBUG,
     DOMAIN,
     PLATFORMS,
@@ -211,13 +209,6 @@ class PodPointOptionsFlowHandler(config_entries.OptionsFlow):
             self.options.update(user_input)
             return await self._update_options()
 
-        currency_schema = {
-            vol.Required(
-                CONF_CURRENCY,
-                default=self.options.get(CONF_CURRENCY, DEFAULT_CURRENCY),
-            ): str
-        }
-
         platforms_schema = {
             vol.Required(
                 x,
@@ -233,9 +224,7 @@ class PodPointOptionsFlowHandler(config_entries.OptionsFlow):
             ): bool
         }
 
-        options_schema = vol.Schema(
-            {**currency_schema, **platforms_schema, **debug_schema}
-        )
+        options_schema = vol.Schema({**platforms_schema, **debug_schema})
 
         return self.async_show_form(step_id="user", data_schema=options_schema)
 

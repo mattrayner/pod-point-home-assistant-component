@@ -24,6 +24,26 @@ def _identifiers(device: dr.DeviceEntry) -> Set[str | None]:
     return {identifier for domain, identifier in device.identifiers if domain == DOMAIN}
 
 
+def _is_shared(device: dr.DeviceEntry, entry_id: str) -> bool:
+    """Is another config entry linked to this device too?"""
+    # From later releases a device only ever belongs to one config entry
+    return getattr(device, "config_entry_id", None) is None and bool(
+        device.config_entries - {entry_id}
+    )
+
+
+@callback
+def async_remove_from_entry(
+    device_registry: dr.DeviceRegistry, device: dr.DeviceEntry, entry_id: str
+) -> None:
+    """Remove a device, or only this entry from it if another entry uses it too."""
+    if _is_shared(device, entry_id):
+        # This also removes this entry's entities from the device, and no others
+        device_registry.async_update_device(device.id, remove_config_entry_id=entry_id)
+    else:
+        device_registry.async_remove_device(device.id)
+
+
 def _is_pod_entity(entity: er.RegistryEntry, pod: Pod) -> bool:
     prefix = f"{DOMAIN}_{pod.id}_{pod.ppid}"
     return entity.platform == DOMAIN and (
@@ -62,11 +82,24 @@ def async_migrate_devices(
         for device in dr.async_entries_for_config_entry(device_registry, entry.entry_id)
         if _identifiers(device)
     ]
+    by_id = {device.id: device for device in devices}
+    # Another account's entities on a shared device are left alone
     entities = {
-        device.id: er.async_entries_for_device(
-            entity_registry, device.id, include_disabled_entities=True
-        )
+        device.id: [
+            entity
+            for entity in er.async_entries_for_device(
+                entity_registry, device.id, include_disabled_entities=True
+            )
+            if entity.config_entry_id == entry.entry_id
+        ]
         for device in devices
+    }
+    # A device with no identifier can be shared between accounts, so no pod takes it
+    # over. Each account's pods are split from it, and the last one left keeps it
+    split_from = {
+        device.id
+        for device in devices
+        if _is_shared(device, entry.entry_id) and _identifiers(device) == {None}
     }
 
     # Which pod each device belongs to: by serial number, then PPID, then name
@@ -77,7 +110,7 @@ def async_migrate_devices(
             (ppid for ppid, serial in serials.items() if serial in identifiers),
             next((ppid for ppid in current if ppid in identifiers), device.name),
         )
-        if ppid in current:
+        if ppid in current and device.id not in split_from:
             claimed[device.id] = ppid
 
     # The pod which each entity belongs to, from its unique id
@@ -93,7 +126,7 @@ def async_migrate_devices(
     for ppid in current:
         if ppid not in claimed.values():
             for device in devices:
-                if device.id not in claimed and any(
+                if device.id not in claimed.keys() | split_from and any(
                     owners.get(entity.entity_id) == ppid
                     for entity in entities[device.id]
                 ):
@@ -167,7 +200,17 @@ def async_migrate_devices(
     # Their entities have all been moved. Removing them first frees the identifiers
     for device_id in leftovers:
         _LOGGER.debug("Removing duplicate device %s", device_id)
-        device_registry.async_remove_device(device_id)
+        async_remove_from_entry(device_registry, by_id[device_id], entry.entry_id)
+
+    for device_id in split_from:
+        # Anything still here belongs to a missing pod, so is left to the stale cleanup
+        if not any(
+            entity.config_entry_id == entry.entry_id
+            for entity in er.async_entries_for_device(
+                entity_registry, device_id, include_disabled_entities=True
+            )
+        ):
+            async_remove_from_entry(device_registry, by_id[device_id], entry.entry_id)
 
     for ppid, device_id in keepers.items():
         kept = device_registry.async_get(device_id)

@@ -20,7 +20,7 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.pod_point.const import (
     CONF_REFRESH_TOKEN,
-    CONF_CURRENCY,
+    CONF_HTTP_DEBUG,
     DOMAIN,
     SERVICE_STOP_CHARGE_NOW,
 )
@@ -446,12 +446,12 @@ async def test_options_change_reloads(hass, bypass_get_data):
     entry = await set_up(hass)
     old_coordinator = entry.runtime_data
 
-    hass.config_entries.async_update_entry(entry, options={CONF_CURRENCY: "EUR"})
+    hass.config_entries.async_update_entry(entry, options={CONF_HTTP_DEBUG: True})
     await hass.async_block_till_done()
 
     coordinator = entry.runtime_data
     assert coordinator is not old_coordinator
-    assert coordinator.config_entry.options[CONF_CURRENCY] == "EUR"
+    assert coordinator.config_entry.options[CONF_HTTP_DEBUG] is True
 
 
 async def test_stop_charge_now_service(hass, bypass_get_data):

@@ -69,6 +69,9 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
         # from. Setup replaces this with one which outlives reloads.
         self.absences: Dict[str, int] = {}
         self.home_charges: List[Charge] = []
+        # Every charge fetched, from any location, and whether it was marked as home
+        self._fetched_charges: Dict[int, bool] = {}
+        self.unmatched_charge_count = 0  # Home charges which match none of our pods
         self.charges_perpage_all = (
             50  # When we are fetching all charges (new pod, or first launch)
         )
@@ -176,11 +179,13 @@ Updated Charges: %s\nCombined Charges: %s",
             for key in new_pods_by_id:
                 last_completed_charges_dict[key] = None
 
+            unmatched_charge_count = 0
             for charge in combined_home_charges:
                 unit_id = charge.pod.id
                 pod = new_pods_by_id.get(unit_id, None)
 
                 if pod is None:
+                    unmatched_charge_count += 1
                     continue
 
                 pod.charges.append(charge)
@@ -215,6 +220,7 @@ Updated Charges: %s\nCombined Charges: %s",
             self.__set_pods(list(new_pods_by_id.values()))
             # Only move on once the refresh has succeeded, so nothing is skipped
             self._newest_charge_id = newest_charge_id
+            self.unmatched_charge_count = unmatched_charge_count
 
             self.online = True
 
@@ -312,6 +318,15 @@ Updated Charges: %s\nCombined Charges: %s",
         self.missing_pod_ids = {pod.id for pod in self.pods} - set(present)
 
     @property
+    def charge_counts(self) -> Dict[str, int]:
+        """How many charges there are, to help explain any which are not counted."""
+        return {
+            "fetched": len(self._fetched_charges),
+            "home": sum(self._fetched_charges.values()),
+            "home_not_matched_to_a_pod": self.unmatched_charge_count,
+        }
+
+    @property
     def present_pods(self) -> List[Pod]:
         """The pods which were in the last successful response."""
         return [pod for pod in self.data or [] if pod.id not in self.missing_pod_ids]
@@ -366,6 +381,15 @@ Updated Charges: %s\nCombined Charges: %s",
             charges = await self.api.async_get_all_charges(
                 perpage=self.charges_perpage_all
             )
+
+        # As with the home charges, an empty response does not replace what we have
+        if all_charges and charges:
+            self._fetched_charges = {}
+        self._fetched_charges.update(
+            (charge.id, charge.location.home is True)
+            for charge in charges
+            if charge.id is not None
+        )
 
         home_charges: List[Charge] = list(
             filter(lambda charge: charge.location.home is True, charges)

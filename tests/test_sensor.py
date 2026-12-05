@@ -465,3 +465,23 @@ async def test_last_message_sensor(hass, bypass_get_data):
         "integration": "pod_point",
         "last_message_received": None,
     }
+
+
+@pytest.mark.parametrize(
+    "account_currency,expected", [("EUR", "EUR"), (None, "NOK"), ("", "NOK")]
+)
+async def test_cost_sensors_use_the_account_currency(
+    hass, bypass_get_data, account_currency, expected
+):
+    """A currency stored by an older release is ignored"""
+    hass.config.currency = "NOK"
+    config_entry, sensors = await setup_sensors(hass)
+    config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(config_entry, options={"currency": "USD"})
+    config_entry.runtime_data.user.account.currency = account_currency
+
+    for cost in (sensors[6], sensors[7]):
+        assert cost.native_unit_of_measurement == expected
+        assert cost.extra_state_attributes["currency"] == expected
+        # Without a state class there are no long-term statistics to conflict
+        assert cost.state_class is None
