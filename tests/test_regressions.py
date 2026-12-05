@@ -485,9 +485,6 @@ async def test_current_energy_from_latest_charge(
 async def test_no_personal_data_in_attributes(hass, bypass_get_data):
     """No entity exposes account details or the home's location"""
     entry = await set_up(hass)
-    # The balance sensor only has attributes after an update
-    entry.runtime_data.async_update_listeners()
-    await hass.async_block_till_done()
 
     personal = {
         "uuid",

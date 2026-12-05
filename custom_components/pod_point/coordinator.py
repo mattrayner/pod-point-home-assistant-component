@@ -57,6 +57,8 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
         self.api: PodPointClient = client
         self.platforms: List[str] = []
         self.pods: List[Pod] = []
+        # PPID to device identifier, as settled by the device registry migration
+        self.device_identifiers: Dict[str, str] = {}
         self.home_charges: List[Charge] = []
         self.charges_perpage_all = (
             50  # When we are fetching all charges (new pod, or first launch)

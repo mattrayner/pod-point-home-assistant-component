@@ -358,7 +358,11 @@ async def test_balance_sensor(hass, bypass_get_data):
 
     assert "monetary" == balance.device_class
     assert 1.73 == balance.native_value
-    assert balance.extra_state_attributes is None
+    # Populated as soon as the entity is created
+    assert balance.extra_state_attributes["account"] == {
+        "balance": 173,
+        "currency": "GBP",
+    }
 
     balance.user.account.balance = 9945
     assert 99.45 == balance.native_value

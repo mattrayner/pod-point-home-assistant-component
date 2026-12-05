@@ -164,11 +164,16 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
         if len(self.psl) > 0:
             name = self.psl
 
+        # Stay with the registered device if the serial number is unavailable
+        identifier = self.coordinator.device_identifiers.get(
+            self.psl, self.serial_number
+        )
+
         # Built with the constructor, which works whether DeviceInfo is a TypedDict
         # or, from HA 2026.12, a dataclass. An unknown version is left out.
         if self.firmware_version:
             return DeviceInfo(
-                identifiers={(DOMAIN, self.serial_number)},
+                identifiers={(DOMAIN, identifier)},
                 name=name,
                 model=self.model,
                 manufacturer=NAME,
@@ -176,7 +181,7 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
             )
 
         return DeviceInfo(
-            identifiers={(DOMAIN, self.serial_number)},
+            identifiers={(DOMAIN, identifier)},
             name=name,
             model=self.model,
             manufacturer=NAME,

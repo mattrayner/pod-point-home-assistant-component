@@ -596,6 +596,14 @@ class PodPointAccountBalanceEntity(
     _attr_device_class = SensorDeviceClass.MONETARY
     _attr_available = False
 
+    def __init__(
+        self,
+        coordinator: PodPointDataUpdateCoordinator,
+        config_entry: PodPointConfigEntry,
+    ) -> None:
+        super().__init__(coordinator, context=config_entry)
+        self.__update_attrs()
+
     @property
     def native_value(self) -> float | None:
         """Return the value of the balance sensor"""

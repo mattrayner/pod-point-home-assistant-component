@@ -1,0 +1,239 @@
+"""Device registry migration for pod_point.
+
+Older releases could register a pod under its serial number, its PPID, or no
+identifier at all, leaving several devices per pod or one shared by all pods.
+Each pod is brought back to a single device, which is named after its PPID.
+"""
+
+from collections import Counter
+import logging
+from typing import Dict, List, Set
+
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr, entity_registry as er
+from podpointclient.pod import Pod
+
+from .const import DOMAIN, NAME
+from .coordinator import PodPointConfigEntry
+
+_LOGGER: logging.Logger = logging.getLogger(__package__)
+
+
+def _identifiers(device: dr.DeviceEntry) -> Set[str | None]:
+    """Our identifiers for a device. Older releases could store None."""
+    return {identifier for domain, identifier in device.identifiers if domain == DOMAIN}
+
+
+def _is_pod_entity(entity: er.RegistryEntry, pod: Pod) -> bool:
+    prefix = f"{DOMAIN}_{pod.id}_{pod.ppid}"
+    return entity.platform == DOMAIN and (
+        entity.unique_id == prefix or entity.unique_id.startswith(f"{prefix}_")
+    )
+
+
+def _serial_numbers(pods: List[Pod]) -> Dict[str, str]:
+    """PPID to serial number, for the serial numbers which identify one pod."""
+    serials = {
+        pod.ppid: pod.firmware.serial_number
+        for pod in pods
+        if pod.ppid and pod.firmware and pod.firmware.serial_number
+    }
+    counts = Counter(serials.values())
+    return {ppid: serial for ppid, serial in serials.items() if counts[serial] == 1}
+
+
+@callback
+def async_migrate_devices(
+    hass: HomeAssistant, entry: PodPointConfigEntry, pods: List[Pod]
+) -> Dict[str, str]:
+    """Leave one device per pod, and return the identifier to use for each PPID.
+
+    A pod's serial number is used when known. Otherwise the identifier already
+    registered is kept, so it does not change when the firmware is unavailable.
+    Safe to run repeatedly.
+    """
+    device_registry = dr.async_get(hass)
+    entity_registry = er.async_get(hass)
+
+    current = {pod.ppid: pod for pod in pods if pod.ppid}
+    serials = _serial_numbers(pods)
+    devices = [
+        device
+        for device in dr.async_entries_for_config_entry(device_registry, entry.entry_id)
+        if _identifiers(device)
+    ]
+    entities = {
+        device.id: er.async_entries_for_device(
+            entity_registry, device.id, include_disabled_entities=True
+        )
+        for device in devices
+    }
+
+    # Which pod each device belongs to: by serial number, then PPID, then name
+    claimed: Dict[str, str] = {}
+    for device in devices:
+        identifiers = _identifiers(device)
+        ppid = next(
+            (ppid for ppid, serial in serials.items() if serial in identifiers),
+            next((ppid for ppid in current if ppid in identifiers), device.name),
+        )
+        if ppid in current:
+            claimed[device.id] = ppid
+
+    # The pod which each entity belongs to, from its unique id
+    owners = {
+        entity.entity_id: ppid
+        for device in devices
+        for entity in entities[device.id]
+        for ppid, pod in current.items()
+        if _is_pod_entity(entity, pod)
+    }
+
+    # A pod without a device of its own takes over one nobody else has a claim to
+    for ppid in current:
+        if ppid not in claimed.values():
+            for device in devices:
+                if device.id not in claimed and any(
+                    owners.get(entity.entity_id) == ppid
+                    for entity in entities[device.id]
+                ):
+                    claimed[device.id] = ppid
+
+    keepers: Dict[str, str] = {}
+    targets: Dict[str, str] = {}
+    leftovers: List[str] = []
+    for ppid in current:
+        serial = serials.get(ppid)
+        candidates = sorted(
+            (device for device in devices if claimed.get(device.id) == ppid),
+            key=lambda device: (
+                serial is not None and serial in _identifiers(device),
+                bool(_identifiers(device) - {None, ppid}),
+                serial is None and ppid in _identifiers(device),
+                bool(
+                    device.area_id
+                    or device.name_by_user
+                    or device.labels
+                    or device.disabled_by is dr.DeviceEntryDisabler.USER
+                ),
+                len(entities[device.id]),
+            ),
+            reverse=True,
+        )
+        # Devices shared with this pod, which it has to be split from
+        shared = [
+            device
+            for device in devices
+            if claimed.get(device.id) != ppid
+            and any(
+                owners.get(entity.entity_id) == ppid for entity in entities[device.id]
+            )
+        ]
+
+        registered = (
+            sorted(
+                identifier
+                for identifier in _identifiers(candidates[0])
+                if identifier is not None
+            )
+            if candidates
+            else []
+        )
+        targets[ppid] = serial or (registered[0] if registered else ppid)
+
+        if candidates:
+            keeper = candidates[0]
+            leftovers.extend(device.id for device in candidates[1:])
+        elif shared:
+            keeper = device_registry.async_get_or_create(
+                config_entry_id=entry.entry_id,
+                identifiers={(DOMAIN, targets[ppid])},
+                manufacturer=NAME,
+                name=ppid,
+            )
+        else:
+            continue
+
+        keepers[ppid] = keeper.id
+        _async_carry_over(device_registry, keeper, candidates[1:], shared, entities)
+
+    for device in devices:
+        for entity in entities[device.id]:
+            owner = owners.get(entity.entity_id, claimed.get(device.id))
+            if owner is None or keepers[owner] == device.id:
+                continue
+            _async_move_entity(hass, entity, keepers[owner])
+
+    # Their entities have all been moved. Removing them first frees the identifiers
+    for device_id in leftovers:
+        _LOGGER.debug("Removing duplicate device %s", device_id)
+        device_registry.async_remove_device(device_id)
+
+    for ppid, device_id in keepers.items():
+        kept = device_registry.async_get(device_id)
+        assert kept is not None
+        wanted = {
+            identifier for identifier in kept.identifiers if identifier[0] != DOMAIN
+        } | {(DOMAIN, targets[ppid])}
+        if wanted != kept.identifiers or kept.name != ppid:
+            device_registry.async_update_device(
+                device_id, new_identifiers=wanted, name=ppid
+            )
+
+    return targets
+
+
+@callback
+def _async_carry_over(
+    device_registry: dr.DeviceRegistry,
+    keeper: dr.DeviceEntry,
+    duplicates: List[dr.DeviceEntry],
+    shared: List[dr.DeviceEntry],
+    entities: Dict[str, List[er.RegistryEntry]],
+) -> None:
+    """Copy the user's settings to a device which does not have them."""
+    donors = duplicates + shared
+    area_id = keeper.area_id or next(
+        (device.area_id for device in donors if device.area_id), None
+    )
+    # A shared device's name only suits the pod which keeps it
+    name_by_user = keeper.name_by_user or next(
+        (device.name_by_user for device in duplicates if device.name_by_user), None
+    )
+    labels = keeper.labels or next(
+        (device.labels for device in donors if device.labels), set()
+    )
+    disabled_by = keeper.disabled_by
+    # Only a keeper which was not in use takes on the disabled state
+    if not entities.get(keeper.id) and any(
+        device.disabled_by is dr.DeviceEntryDisabler.USER and entities[device.id]
+        for device in donors
+    ):
+        disabled_by = disabled_by or dr.DeviceEntryDisabler.USER
+
+    device_registry.async_update_device(
+        keeper.id,
+        area_id=area_id,
+        name_by_user=name_by_user,
+        labels=labels,
+        disabled_by=disabled_by,
+    )
+
+
+@callback
+def _async_move_entity(
+    hass: HomeAssistant, entity: er.RegistryEntry, device_id: str
+) -> None:
+    """Move an entity, keeping its disabled state in step with its new device."""
+    device = dr.async_get(hass).async_get(device_id)
+    assert device is not None
+
+    disabled_by = entity.disabled_by
+    if device.disabled and disabled_by is None:
+        disabled_by = er.RegistryEntryDisabler.DEVICE
+    elif not device.disabled and disabled_by is er.RegistryEntryDisabler.DEVICE:
+        disabled_by = None
+
+    er.async_get(hass).async_update_entity(
+        entity.entity_id, device_id=device_id, disabled_by=disabled_by
+    )

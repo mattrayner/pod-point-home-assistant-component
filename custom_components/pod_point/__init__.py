@@ -29,6 +29,7 @@ from .const import (
     STARTUP_MESSAGE,
 )
 from .coordinator import PodPointConfigEntry, PodPointDataUpdateCoordinator
+from .migration import async_migrate_devices
 from .services import async_register_services
 
 _LOGGER: logging.Logger = logging.getLogger(__package__)
@@ -103,6 +104,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: PodPointConfigEntry) -> 
     # Given a successful inital refresh, store this coordinator for this specific config entry
     entry.runtime_data = coordinator
 
+    # Before the platforms add entities, and before anything is treated as stale
+    coordinator.device_identifiers = async_migrate_devices(
+        hass, entry, coordinator.data
+    )
     _async_remove_stale_devices(hass, entry, coordinator)
 
     # Keep polling even with no entities, so a first pod is noticed
@@ -135,8 +140,13 @@ def _is_current_device(
     pods = coordinator.data or []
     # The name is always the PPID. The identifier is the firmware serial number,
     # which may be missing if the firmware could not be fetched this time.
+    # Never match on None, which older releases could store as an identifier.
     known = {pod.ppid for pod in pods}
-    known |= {pod.firmware.serial_number for pod in pods if pod.firmware}
+    known |= {
+        pod.firmware.serial_number
+        for pod in pods
+        if pod.firmware and pod.firmware.serial_number
+    }
 
     return device.name in known or any(
         domain == DOMAIN and identifier in known

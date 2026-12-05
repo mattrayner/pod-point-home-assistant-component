@@ -1,3 +1,3 @@
-podpointclient==2.0.0
+podpointclient==2.0.1
 aiodiscover>=2.2.0
 scapy>=2.5
