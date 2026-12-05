@@ -1,5 +1,8 @@
 # Pod Point Home Assistant Component
 
+> [!IMPORTANT]
+> **Two-factor authentication (2FA) is not supported.** Pod Point have made an active decision to prevent third parties from requesting SMS verification codes, so you are unable to use this integration with 2FA enabled. We recommend disabling 2FA in the 'original' Pod Point app. If you also need to use the charging network, the current workaround is to keep your home charger on an account with 2FA disabled, and create a second Pod Point account with 2FA enabled and your card details added. This keeps your home charger accessible in Home Assistant, whilst still allowing you to use the charging network.
+
 [![GitHub Release][releases-shield]][releases]
 [![GitHub Activity][commits-shield]][commits]
 [![License][license-shield]](LICENSE)

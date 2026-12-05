@@ -12,7 +12,6 @@ from podpointclient.errors import (
     ApiConnectionError,
     AuthError,
     MfaError,
-    MfaInvalidCode,
     MfaRequired,
 )
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -238,12 +237,11 @@ async def test_dhcp_login_error(hass: HomeAssistant, bypass_get_data) -> None:
 
 
 @pytest.mark.parametrize("reauth", [False, True])
-async def test_sms_config_flow(hass, reauth):
-    """Request an SMS, allow a retry, and save only the refresh token."""
+async def test_mfa_account_is_rejected(hass, reauth):
+    """No SMS is requested and the user is told 2FA cannot be used."""
     if reauth:
-        entry = MockConfigEntry(
-            domain=DOMAIN, data={**MOCK_CONFIG, CONF_REFRESH_TOKEN: "old-token"}
-        )
+        data = {**MOCK_CONFIG, CONF_REFRESH_TOKEN: "old-token"}
+        entry = MockConfigEntry(domain=DOMAIN, data=data)
         entry.add_to_hass(hass)
         entry.async_start_reauth(hass)
         await hass.async_block_till_done()
@@ -255,14 +253,8 @@ async def test_sms_config_flow(hass, reauth):
         )
 
     client = MagicMock()
-    client.email = MOCK_CONFIG["email"]
-    client.password = MOCK_CONFIG[CONF_PASSWORD]
-    client.async_credentials_verified = AsyncMock(side_effect=[MfaRequired(), True])
+    client.async_credentials_verified = AsyncMock(side_effect=MfaRequired())
     client.auth.async_start_mfa = AsyncMock()
-    client.auth.async_complete_mfa = AsyncMock(
-        side_effect=[MfaInvalidCode(400, "Incorrect code"), True]
-    )
-    client.auth.refresh_token = "new-token"
 
     with patch(
         "custom_components.pod_point.config_flow.PodPointClient", return_value=client
@@ -270,26 +262,12 @@ async def test_sms_config_flow(hass, reauth):
         flow = await hass.config_entries.flow.async_configure(
             flow["flow_id"], MOCK_CONFIG
         )
-        assert flow["step_id"] == "mfa"
-        client.auth.async_start_mfa.assert_awaited_once()
 
-        flow = await hass.config_entries.flow.async_configure(
-            flow["flow_id"], {"code": "000000"}
-        )
-        assert flow["errors"] == {"base": "mfa_code"}
-
-        flow = await hass.config_entries.flow.async_configure(
-            flow["flow_id"], {"code": "012345"}
-        )
-        client.auth.async_complete_mfa.assert_awaited_with("012345")
-
-    expected = {**MOCK_CONFIG, CONF_REFRESH_TOKEN: "new-token"}
+    client.auth.async_start_mfa.assert_not_awaited()
+    assert flow["step_id"] == "user"
+    assert flow["errors"] == {"base": "mfa_unsupported"}
     if reauth:
-        assert flow["reason"] == "reauth_successful"
-        assert entry.data == expected
-    else:
-        assert flow["type"] == FlowResultType.CREATE_ENTRY
-        assert flow["data"] == expected
+        assert entry.data == data
 
 
 @pytest.mark.parametrize(
@@ -315,37 +293,3 @@ async def test_password_sign_in_errors(hass, exception, error):
 
     assert flow["step_id"] == "user"
     assert flow["errors"] == {"base": error}
-
-
-@pytest.mark.parametrize(
-    "exception,error",
-    [
-        (ApiConnectionError("offline"), "cannot_connect"),
-        (RuntimeError("boom"), "mfa_failed"),
-    ],
-)
-async def test_sms_completion_errors(hass, caplog, exception, error):
-    """Failures completing the SMS challenge are reported and logged."""
-    flow = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_USER}
-    )
-
-    client = MagicMock()
-    client.email = MOCK_CONFIG["email"]
-    client.async_credentials_verified = AsyncMock(side_effect=MfaRequired())
-    client.auth.async_start_mfa = AsyncMock()
-    client.auth.async_complete_mfa = AsyncMock(side_effect=exception)
-
-    with patch(
-        "custom_components.pod_point.config_flow.PodPointClient", return_value=client
-    ):
-        flow = await hass.config_entries.flow.async_configure(
-            flow["flow_id"], MOCK_CONFIG
-        )
-        flow = await hass.config_entries.flow.async_configure(
-            flow["flow_id"], {"code": "012345"}
-        )
-
-    assert flow["step_id"] == "user"
-    assert flow["errors"] == {"base": error}
-    assert str(exception) in caplog.text

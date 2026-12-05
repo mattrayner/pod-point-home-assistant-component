@@ -18,7 +18,6 @@ from podpointclient.client import PodPointClient
 from podpointclient.errors import (
     ApiConnectionError,
     MfaError,
-    MfaInvalidCode,
     MfaRequired,
 )
 import voluptuous as vol
@@ -28,7 +27,6 @@ from .const import (
     CONF_EMAIL,
     CONF_HTTP_DEBUG,
     CONF_PASSWORD,
-    CONF_REFRESH_TOKEN,
     CONF_SCAN_INTERVAL,
     DEFAULT_CURRENCY,
     DEFAULT_HTTP_DEBUG,
@@ -50,7 +48,6 @@ class PodPointFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
     def __init__(self):
         """Initialize."""
         self._errors = {}
-        self._mfa_client: PodPointClient | None = None
 
     # pylint: disable=unused-argument
     async def async_step_reauth(self, user_input: Dict[str, str] = None) -> FlowResult:
@@ -92,18 +89,9 @@ class PodPointFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
         )
         try:
             valid = await client.async_credentials_verified()
-        except MfaRequired:
-            try:
-                await client.auth.async_start_mfa()
-            except MfaError as exception:
-                _LOGGER.warning(
-                    "Unable to request a verification text. (%s)", exception
-                )
-                self._errors["base"] = "mfa_start"
-                return await self._show_config_form(email)
-            self._mfa_client = client
-            return await self.async_step_mfa()
-        except MfaError:
+        except (MfaRequired, MfaError):
+            # Pod Point block third parties from requesting
+            # the SMS code, so two-step verification cannot be completed.
             self._errors["base"] = "mfa_unsupported"
             return await self._show_config_form(email)
         except ApiConnectionError:
@@ -118,53 +106,8 @@ class PodPointFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
 
         return await self._async_finish_login(client)
 
-    async def async_step_mfa(self, user_input=None) -> FlowResult:
-        """Complete two-step verification with the code sent by text."""
-        client = self._mfa_client
-        if client is None:
-            return self.async_abort(reason="mfa_expired")
-
-        errors = {}
-        failure = "mfa_failed"
-        if user_input is not None:
-            try:
-                if await client.auth.async_complete_mfa(user_input["code"].strip()):
-                    if await client.async_credentials_verified():
-                        self._mfa_client = None
-                        return await self._async_finish_login(
-                            client, refresh_token=client.auth.refresh_token
-                        )
-            except MfaInvalidCode:
-                errors["base"] = "mfa_code"
-            except ApiConnectionError as exception:
-                _LOGGER.warning("Unable to connect to Pod Point. (%s)", exception)
-                failure = "cannot_connect"
-            except Exception:  # pylint: disable=broad-except
-                _LOGGER.exception("Two-step verification could not be completed")
-
-            if not errors:
-                self._mfa_client = None
-                self._errors["base"] = failure
-                return await self._show_config_form(client.email)
-
-        return self.async_show_form(
-            step_id="mfa",
-            data_schema=vol.Schema(
-                {
-                    vol.Required("code"): TextSelector(
-                        TextSelectorConfig(type=TextSelectorType.PASSWORD)
-                    )
-                }
-            ),
-            errors=errors,
-        )
-
-    async def _async_finish_login(
-        self, client: PodPointClient, refresh_token: str | None = None
-    ) -> FlowResult:
+    async def _async_finish_login(self, client: PodPointClient) -> FlowResult:
         data = {CONF_EMAIL: client.email, CONF_PASSWORD: client.password}
-        if refresh_token:
-            data[CONF_REFRESH_TOKEN] = refresh_token
         if self.source == config_entries.SOURCE_REAUTH:
             # Reload explicitly: the entry's update listener only reloads on
             # options changes, so that saving a refresh token does not reload.
