@@ -43,12 +43,15 @@ Platform | Description
 
 > ******When in either `Manual` or `Override` charge mode, the `Allow Charging` switch is inactive. This is because setting a schedule will not affect the charge in these modes.**
 
-Service | Params
----|---
-`charge_now` - Set a charge override for a time period | `account` - Pod Point account we're setting `charge_now` for.
-&nbsp; | `hours` (0-24) - How many hours should the charge override last for?
-&nbsp; | `minutes` (0-59) - How many minutes should the charge override last for?
-&nbsp; | `seconds` (0-59) - How many seconds should the charge override last for?
+Action | Field | Description
+---|---|---
+`pod_point.charge_now` | `config_entry_id` (required) | The Pod Point account to charge on.
+&nbsp; | `hours` (0-24) | How many hours the charge override lasts.
+&nbsp; | `minutes` (0-59) | How many minutes the charge override lasts.
+&nbsp; | `seconds` (0-59) | How many seconds the charge override lasts.
+`pod_point.stop_charge_now` | `config_entry_id` (required) | End any charge override on this account.
+
+`charge_now` needs at least one of `hours`, `minutes` or `seconds` to be above 0. Both actions only work on accounts with exactly one pod.
 
 ![example][exampleimg]
 ![example][chargetimeimg]
@@ -189,6 +192,17 @@ entity: sensor.psl_xxxxxx_completed_charge_time
 name: Completed Charge Time
 attribute: formatted
 ```
+
+## Breaking change: personal data removed from attributes
+
+Personal data is no longer exposed as entity state attributes. Update any templates, automations or cards which read these.
+
+Entities | Removed attributes
+---|---
+Pod Point Balance | `uuid`, `id`, `email`, `first_name`, `last_name`, `account.user_id`, `account.uid`, `account.billing_address`, `account.phone`, `account.mobile`, `vehicle`, `unit`
+Pod entities (status, energy, binary sensors, switches and others which carried the pod's details) | `location` (latitude and longitude), `address_id`, `name`, `description`
+
+Entity IDs and unique IDs are unchanged. Attributes already saved in your recorder history are not deleted by this change.
 
 ## Contributions are welcome!
 

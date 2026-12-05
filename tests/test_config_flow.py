@@ -10,15 +10,18 @@ from homeassistant.core import HomeAssistant
 import pytest
 from podpointclient.errors import (
     ApiConnectionError,
+    ApiServerError,
     AuthError,
     MfaError,
     MfaRequired,
+    SessionError,
 )
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.pod_point.const import (
     BINARY_SENSOR,
     CONF_CURRENCY,
+    CONF_EMAIL,
     CONF_HTTP_DEBUG,
     CONF_PASSWORD,
     CONF_REFRESH_TOKEN,
@@ -273,6 +276,8 @@ async def test_mfa_account_is_rejected(hass, reauth):
     [
         (MfaError(200, "Expected exactly one enrolled SMS factor"), "mfa_unsupported"),
         (ApiConnectionError("offline"), "cannot_connect"),
+        (ApiServerError(503, "BODY"), "cannot_connect"),
+        (SessionError(401, "BODY"), "session"),
     ],
 )
 async def test_password_sign_in_errors(hass, exception, error):
@@ -291,3 +296,40 @@ async def test_password_sign_in_errors(hass, exception, error):
 
     assert flow["step_id"] == "user"
     assert flow["errors"] == {"base": error}
+
+
+async def test_cannot_connect_is_logged_without_details(hass, caplog):
+    """Only the exception type and status are logged."""
+    flow = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+
+    with patch(
+        "podpointclient.client.PodPointClient.async_credentials_verified",
+        side_effect=ApiServerError(503, "SECRET_BODY"),
+    ):
+        await hass.config_entries.flow.async_configure(flow["flow_id"], MOCK_CONFIG)
+
+    assert "Could not connect to Pod Point: ApiServerError (HTTP status 503)" in (
+        caplog.text
+    )
+    assert "SECRET_BODY" not in caplog.text
+    assert MOCK_CONFIG[CONF_PASSWORD] not in caplog.text
+
+
+async def test_reauth_with_whitespace_in_stored_email(hass, bypass_get_data):
+    """Entries saved with whitespace around the email can re-authenticate."""
+    data = {**MOCK_CONFIG, CONF_EMAIL: " Test@Example.com "}
+    entry = MockConfigEntry(domain=DOMAIN, data=data)
+    entry.add_to_hass(hass)
+    entry.async_start_reauth(hass)
+    await hass.async_block_till_done()
+    flow = hass.config_entries.flow.async_progress()[0]
+    flow = await hass.config_entries.flow.async_configure(flow["flow_id"], {})
+
+    result = await hass.config_entries.flow.async_configure(
+        flow["flow_id"], MOCK_CONFIG
+    )
+
+    assert result["reason"] == "reauth_successful"
+    assert entry.data == MOCK_CONFIG
