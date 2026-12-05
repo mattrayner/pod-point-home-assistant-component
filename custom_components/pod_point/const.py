@@ -99,6 +99,7 @@ ATTR_STATE_RANKING = [
 ATTR_CONNECTION_STATE_ONLINE = "ONLINE"
 
 ATTR_CONFIG_ENTRY_ID = "config_entry_id"
+ATTR_DEVICE_ID = "device_id"
 ATTR_HOURS = "hours"
 ATTR_MINUTES = "minutes"
 ATTR_SECONDS = "seconds"

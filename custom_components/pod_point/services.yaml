@@ -6,11 +6,19 @@ charge_now:
   fields:
     config_entry_id:
       name: Pod Point Account
-      description: The account we will be setting a charge_now value for.
-      required: true
+      description: The account we will be setting a charge_now value for. Not needed if you choose a pod.
+      required: false
       selector:
         config_entry:
           integration: pod_point
+    device_id:
+      name: Pod
+      description: The pod to use. Needed if the account has more than one pod.
+      required: false
+      selector:
+        device:
+          filter:
+            integration: pod_point
     hours:
       name: Hour(s)
       description: How many hours would you like to enable 'Charge Now' for?
@@ -47,8 +55,16 @@ stop_charge_now:
     fields:
       config_entry_id:
         name: Pod Point Account
-        description: The account we will be stopping a charge_now value for.
-        required: true
+        description: The account we will be stopping a charge_now value for. Not needed if you choose a pod.
+        required: false
         selector:
           config_entry:
             integration: pod_point
+      device_id:
+        name: Pod
+        description: The pod to use. Needed if the account has more than one pod.
+        required: false
+        selector:
+          device:
+            filter:
+              integration: pod_point

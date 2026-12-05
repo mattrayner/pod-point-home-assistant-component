@@ -161,8 +161,29 @@
         "entry_not_loaded": {
             "message": "That Pod Point account is not currently loaded."
         },
-        "single_pod_only": {
-            "message": "This action only supports accounts with 1 pod, found {count}."
+        "no_target": {
+            "message": "Choose a Pod Point account or a pod."
+        },
+        "choose_pod": {
+            "message": "This account has {count} pods. Choose a pod using the device_id field."
+        },
+        "no_pods": {
+            "message": "No pods were found on this Pod Point account."
+        },
+        "device_not_found": {
+            "message": "No device was found for that device ID."
+        },
+        "device_not_pod_point": {
+            "message": "That device is not a Pod Point pod."
+        },
+        "device_wrong_entry": {
+            "message": "That pod does not belong to the chosen Pod Point account."
+        },
+        "device_on_several_accounts": {
+            "message": "That pod is on more than one Pod Point account. Choose an account as well."
+        },
+        "pod_missing": {
+            "message": "That pod was not in the latest data from Pod Point, so nothing was sent. Please try again later."
         },
         "no_duration": {
             "message": "Please pass an hours, minutes or seconds value greater than 0."
@@ -175,7 +196,11 @@
             "fields": {
                 "config_entry_id": {
                     "name": "Pod Point Account",
-                    "description": "The account we will be setting a charge_now value for."
+                    "description": "The account we will be setting a charge_now value for. Not needed if you choose a pod."
+                },
+                "device_id": {
+                    "name": "Pod",
+                    "description": "The pod to use. Needed if the account has more than one pod."
                 },
                 "hours": {
                     "name": "Hour(s)",
@@ -197,7 +222,11 @@
             "fields": {
                 "config_entry_id": {
                     "name": "Pod Point Account",
-                    "description": "The account we will be stopping a charge_now value for."
+                    "description": "The account we will be stopping a charge_now value for. Not needed if you choose a pod."
+                },
+                "device_id": {
+                    "name": "Pod",
+                    "description": "The pod to use. Needed if the account has more than one pod."
                 }
             }
         }

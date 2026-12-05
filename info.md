@@ -45,13 +45,15 @@ Platform | Description
 
 Action | Field | Description
 ---|---|---
-`pod_point.charge_now` | `config_entry_id` (required) | The Pod Point account to charge on.
+`pod_point.charge_now` | `config_entry_id` | The Pod Point account to charge on. Required unless `device_id` is given.
+&nbsp; | `device_id` | The pod to charge on. Required if the account has more than one pod.
 &nbsp; | `hours` (0-24) | How many hours the charge override lasts.
 &nbsp; | `minutes` (0-59) | How many minutes the charge override lasts.
 &nbsp; | `seconds` (0-59) | How many seconds the charge override lasts.
-`pod_point.stop_charge_now` | `config_entry_id` (required) | End any charge override on this account.
+`pod_point.stop_charge_now` | `config_entry_id` | The account to end a charge override on. Required unless `device_id` is given.
+&nbsp; | `device_id` | The pod to end the charge override on. Required if the account has more than one pod.
 
-`charge_now` needs at least one of `hours`, `minutes` or `seconds` to be above 0. Both actions only work on accounts with exactly one pod.
+`charge_now` needs at least one of `hours`, `minutes` or `seconds` to be above 0. Both actions command one pod. A pod which is missing from the latest data from Pod Point is never sent a command, and while an account still lists a missing pod you must choose one with `device_id`.
 
 ![example][exampleimg]
 ![example][chargetimeimg]
