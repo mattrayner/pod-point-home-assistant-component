@@ -2,3 +2,4 @@ pytest-homeassistant-custom-component>=0.13.210
 pytest-asyncio
 aiodhcpwatcher
 mypy
+language-tool-python==3.4.0

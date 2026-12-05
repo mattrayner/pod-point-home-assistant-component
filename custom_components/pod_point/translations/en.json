@@ -2,13 +2,13 @@
     "issues": {
         "firmware_update": {
             "title": "Firmware update available for {ppid}",
-            "description": "A firmware update is available for your device.\n\nExternal updating is not supported by the PodPoint APIs, please check the PodPoint mobile app for next steps."
+            "description": "A firmware update is available for your device.\n\nExternal updating is not supported by the Pod Point APIs, please check the Pod Point mobile app for next steps."
         }
     },
     "config": {
         "step": {
             "user": {
-                "description": "Please enter the email and password that you use to login to the Pod Point mobile app.",
+                "description": "Please enter the email and password that you use to log in to the Pod Point mobile app.",
                 "data": {
                     "email": "Email address",
                     "password": "Password"

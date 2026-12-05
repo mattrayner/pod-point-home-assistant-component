@@ -78,6 +78,6 @@ async def test_update_sensor(hass, bypass_get_data):
     update.pod.firmware.update_status.is_update_available = True
     assert "A30P-3.1.22-00001_UPDATE_AVAILABLE" == update.latest_version
     assert (
-        "A firmware update is available for PSL-123456.\n\nExternal updating is not supported by the PodPoint APIs, please check the PodPoint mobile app for next steps."
+        "A firmware update is available for PSL-123456.\n\nExternal updating is not supported by the Pod Point APIs, please check the Pod Point mobile app for next steps."
         == update.release_notes()
     )

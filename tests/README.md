@@ -13,6 +13,8 @@ source venv/bin/activate
 You can then install the dependencies that will allow you to run tests:
 `pip3 install -r requirements_test.txt.`
 
+The translation spelling check also needs Java 17 or newer (`mise install` provides it).
+
 This will install `homeassistant`, `pytest`, and `pytest-homeassistant-custom-component`, a plugin which allows you to leverage helpers that are available in Home Assistant for core integration tests.
 
 # Useful commands
