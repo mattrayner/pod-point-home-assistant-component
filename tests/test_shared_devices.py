@@ -101,6 +101,8 @@ async def test_other_account_keeps_a_stale_shared_device(hass, accounts):
     shared = add_shared_device(hass, "PSL-GONE")
     # Not a pod of either account, so only the cleanup of stale devices applies
     other = add_entity(hass, "second", shared, "pod_point_old_sensor")
+    # An entity of its own, so migration leaves the device to the stale cleanup
+    mine = add_entity(hass, "first", shared, "pod_point_gone_sensor")
     await hass.config_entries.async_set_disabled_by(
         "second", config_entries.ConfigEntryDisabler.USER
     )
@@ -113,3 +115,4 @@ async def test_other_account_keeps_a_stale_shared_device(hass, accounts):
     device = dr.async_get(hass).async_get(shared.id)
     assert device.config_entries == {"second"}
     assert er.async_get(hass).async_get(other.entity_id).device_id == device.id
+    assert er.async_get(hass).async_get(mine.entity_id) is None
