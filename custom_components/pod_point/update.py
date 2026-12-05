@@ -100,8 +100,8 @@ class PodUpdateEntity(PodPointEntity, UpdateEntity):
 
         return (
             f"A firmware update is available for {self.pod.ppid}."
-            "\n\nExternal updating is not supported by the PodPoint APIs,"
-            " please check the PodPoint mobile app for next steps."
+            "\n\nExternal updating is not supported by the Pod Point APIs,"
+            " please check the Pod Point mobile app for next steps."
             if self.pod.firmware.update_available
             else f"{self.pod.ppid} is up to date!"
         )

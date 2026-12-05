@@ -1,0 +1,6 @@
+[tools]
+java = "temurin-21"
+
+[env]
+# LanguageTool needs no display, and headless machines lack the X11 libraries
+JAVA_TOOL_OPTIONS = "-Djava.awt.headless=true"
