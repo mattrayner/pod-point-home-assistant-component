@@ -1,9 +1,11 @@
 """Test pod_point services."""
 
+from pathlib import Path
 from unittest.mock import patch
 
 from podpointclient.pod import Pod
 import pytest
+import yaml
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.pod_point.const import DOMAIN, SERVICE_CHARGE_NOW
@@ -80,3 +82,11 @@ async def test_charge_now_service_with_data(hass, bypass_get_data):
                 {"config_entry_id": "test"},
                 blocking=True,
             )
+
+
+def test_hours_selector_allows_a_full_day():
+    """The selector offers the same maximum as the action's schema."""
+    path = Path(__file__).parents[1] / "custom_components/pod_point/services.yaml"
+    services = yaml.safe_load(path.read_text())
+
+    assert 24 == services["charge_now"]["fields"]["hours"]["selector"]["number"]["max"]

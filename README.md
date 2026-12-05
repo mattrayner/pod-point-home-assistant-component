@@ -33,7 +33,7 @@ Platform | Description
 `sensor` (***Charge Override End Time) | Shows the end time for any configured 'charge now' override.
 `sensor` (Signal Strength) | Shows WiFi signal strength of a given pod.
 `sensor` (Last message received) | When was a message last received from a given pod.
-`sensor` (Cloud connection status) | Status of pods connection to the cloud.
+`binary_sensor` (Cloud connection status) | Status of pods connection to the cloud.
 `switch` (****Allow Charging) | Enable/disable charging by enabling/disabling a schedule.
 `switch` (Smart Charge Mode) | Enable the switch for 'Smart' charge mode, disable it for 'Manual' charge mode.
 `update` (Firmware Update) | Shows the current firmware version for your device and alerts if an update is available
@@ -94,19 +94,26 @@ _Note: You will need to restart before you can set up Pod Point via the UI._ Wit
 Using your HA configuration directory (folder) as a starting point you should now also have this:
 
 ```text
-custom_compoenets/pod_point/static/...
-custom_components/pod_point/translations/en.json
-custom_components/pod_point/translations/sensor.en.json
 custom_components/pod_point/__init__.py
-custom_components/pod_point/api.py
 custom_components/pod_point/binary_sensor.py
+custom_components/pod_point/brand/icon.png
 custom_components/pod_point/config_flow.py
 custom_components/pod_point/const.py
+custom_components/pod_point/coordinator.py
+custom_components/pod_point/diagnostics.py
 custom_components/pod_point/entity.py
-custom_components/pod_point/errors.py
+custom_components/pod_point/icons.json
 custom_components/pod_point/manifest.json
+custom_components/pod_point/migration.py
+custom_components/pod_point/quality_scale.yaml
 custom_components/pod_point/sensor.py
+custom_components/pod_point/services.py
+custom_components/pod_point/services.yaml
+custom_components/pod_point/static/...
 custom_components/pod_point/switch.py
+custom_components/pod_point/translations/en.json
+custom_components/pod_point/update.py
+custom_components/pod_point/version.py
 ```
 <!-- ha-marketplace:exclude-end -->
 
@@ -281,7 +288,7 @@ Personal data is no longer exposed as entity state attributes. Update any templa
 Entities | Removed attributes
 ---|---
 Pod Point Balance | `uuid`, `id`, `email`, `first_name`, `last_name`, `account.user_id`, `account.uid`, `account.billing_address`, `account.phone`, `account.mobile`, `vehicle`, `unit`
-Pod entities (status, energy, binary sensors, switches and others which carried the pod's details) | `location` (latitude and longitude), `address_id`
+Pod entities (status, energy, binary sensors, switches and others which carried the pod's details) | `location` (latitude and longitude), `address_id`, `name`, `description`
 
 Entity IDs and unique IDs are unchanged. Attributes already saved in your recorder history are not deleted by this change.
 

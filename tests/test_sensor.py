@@ -120,7 +120,14 @@ async def test_status_pod_sensor(hass, bypass_get_data):
         ATTR_STATE_SUSPENDED_EVSE,
         ATTR_STATE_IDLE,
         ATTR_STATE_PENDING,
+        "charge-override",
     ] == status.options
+
+    status.extra_attrs[ATTR_STATE] = "charge-override"
+    assert "charge-override" == status.native_value
+
+    status.extra_attrs[ATTR_STATE] = "a-future-status"
+    assert None is status.native_value
 
 
 @pytest.mark.asyncio

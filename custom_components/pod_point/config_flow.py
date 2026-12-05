@@ -20,6 +20,7 @@ from podpointclient.errors import (
     AuthError,
     MfaError,
     MfaRequired,
+    SessionError,
 )
 import voluptuous as vol
 
@@ -85,7 +86,7 @@ class PodPointFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
 
         email = user_input[CONF_EMAIL].strip()
         entry = self._existing_entry()
-        if entry and email.lower() != entry.data[CONF_EMAIL].lower():
+        if entry and email.lower() != entry.data[CONF_EMAIL].strip().lower():
             return self.async_abort(reason="wrong_account")
 
         client = PodPointClient(
@@ -100,11 +101,20 @@ class PodPointFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             # the SMS code, so two-step verification cannot be completed.
             self._errors["base"] = "mfa_unsupported"
             return await self._show_config_form(email)
-        except ApiConnectionError:
+        except ApiConnectionError as exception:
+            # Only the type and status: the message can hold a response body
+            _LOGGER.warning(
+                "Could not connect to Pod Point: %s (HTTP status %s)",
+                type(exception).__name__,
+                exception.status,
+            )
             self._errors["base"] = "cannot_connect"
             return await self._show_config_form(email)
         except AuthError:
             valid = False
+        except SessionError:
+            self._errors["base"] = "session"
+            return await self._show_config_form(email)
         except Exception as exception:  # pylint: disable=broad-except
             # Only the type: the message can hold a response body
             _LOGGER.error("Unexpected error signing in: %s", type(exception).__name__)

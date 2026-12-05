@@ -504,3 +504,14 @@ async def test_firmware_issue_on_this_version(hass, bypass_get_data):
     assert getattr(issue, "config_entry_id", None) == (
         "test" if (MAJOR_VERSION, MINOR_VERSION) >= (2026, 11) else None
     )
+
+
+async def test_diagnostics_before_setup_has_succeeded(hass):
+    """Diagnostics still download while setup is failing, without secrets."""
+    entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG)
+    entry.add_to_hass(hass)
+
+    result = await async_get_config_entry_diagnostics(hass, entry)
+
+    assert list(result) == ["entry"]
+    assert MOCK_CONFIG["password"] not in str(result)
