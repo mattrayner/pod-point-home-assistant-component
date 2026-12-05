@@ -179,7 +179,11 @@ def get_target_pod(
     elif not pods:
         raise _validation_error("no_pods")
 
-    if len(pods) != 1 or pods[0].id in coordinator.missing_pod_ids:
+    if (
+        len(pods) != 1
+        or coordinator.pods_unconfirmed
+        or pods[0].id in coordinator.missing_pod_ids
+    ):
         raise _validation_error("pod_missing")
 
     return pods[0]

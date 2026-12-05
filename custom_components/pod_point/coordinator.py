@@ -59,6 +59,8 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
         self.pods: List[Pod] = []
         # PPID to device identifier, as settled by the device registry migration
         self.device_identifiers: Dict[str, str] = {}
+        # The account's pods no longer match ours, so none may be commanded
+        self.pods_unconfirmed = False
         # Pods left out of the last response, which are kept until confirmed gone
         self.missing_pod_ids: Set[int | None] = set()
         # Pods whose device was deleted, so entities are recreated if they return
@@ -299,6 +301,7 @@ Updated Charges: %s\nCombined Charges: %s",
 
     def __set_pods(self, present_pods: List[Pod]) -> None:
         """Store the refreshed pods, keeping any missing ones in their place."""
+        self.pods_unconfirmed = False
         present = {pod.id: pod for pod in present_pods}
         if cast(List[Pod] | None, self.data) is None:
             self.pods = present_pods
@@ -460,6 +463,7 @@ Updated Charges: %s\nCombined Charges: %s",
                 self.hass.config_entries.async_schedule_reload(
                     self.config_entry.entry_id
                 )
+            self.pods_unconfirmed = True
             raise UpdateFailed(
                 translation_domain=DOMAIN, translation_key="pods_changed"
             )

@@ -14,7 +14,7 @@ from custom_components.pod_point.const import (
 from custom_components.pod_point.services import PodPointServiceValidationError
 
 from .test_quality import CLIENT, set_up
-from .test_stale_devices import FIRST, account_fixture, device, refresh
+from .test_stale_devices import FIRST, SECOND, account_fixture, device, refresh
 
 SERVICES = [
     (SERVICE_CHARGE_NOW, "async_set_charge_override", {"hours": 1}),
@@ -114,3 +114,31 @@ async def test_missing_pod_is_never_commanded(hass, account, service, method, da
     # Once it has been dropped, the account has a single pod
     await refresh(hass, entry, 2)
     assert await call(hass, service, method, only_entry) == "PSL-123456"
+
+
+@pytest.mark.parametrize("service,method,data", SERVICES)
+@pytest.mark.parametrize("replacement", [False, True])
+async def test_changed_pod_list_is_never_commanded(
+    hass, account, service, method, data, replacement
+):
+    """The refresh fails before the old pods can be marked as missing."""
+    account.pods = [FIRST]
+    entry = await set_up(hass)
+    targets = [
+        {**data, "device_id": device(hass, FIRST["ppid"]).id},
+        {**data, "config_entry_id": "test"},
+    ]
+
+    # Either the account has no pods, or a different one, before any reload
+    account.pods = [SECOND] if replacement else []
+    with patch.object(hass.config_entries, "async_schedule_reload"):
+        await refresh(hass, entry)
+
+    for target in targets:
+        assert await rejected(hass, service, method, target) == "pod_missing"
+
+    # The same pod coming back confirms it again
+    account.pods = [FIRST]
+    await refresh(hass, entry)
+    for target in targets:
+        assert await call(hass, service, method, target) == "PSL-123456"
