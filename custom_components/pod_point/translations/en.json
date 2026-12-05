@@ -14,22 +14,13 @@
                     "password": "Password"
                 }
             },
-            "mfa": {
-                "description": "Enter the verification code sent to your phone by text.",
-                "data": {
-                    "code": "Verification code"
-                }
-            },
             "reauth_confirm": {
                 "description": "Pod Point needs to re-authenticate your account."
             }
         },
         "error": {
             "auth": "Email/Password authentication failed.",
-            "mfa_start": "Could not send a verification text. Check that SMS verification is set up in Pod Point and try again.",
-            "mfa_code": "The verification code was incorrect. Try again.",
-            "mfa_failed": "Two-step sign-in could not be completed. Sign in again to request a new code.",
-            "mfa_unsupported": "This account's two-step verification is not supported. Only a single SMS factor can be used.",
+            "mfa_unsupported": "Pod Point have made an active decision to prevent third parties from requesting SMS verification codes, so you are unable to use this integration with 2FA enabled. We recommend disabling 2FA in the 'original' Pod Point app. If you also need to use the charging network, the current workaround is to keep your home charger on an account with 2FA disabled, and create a second Pod Point account with 2FA enabled and your card details added. This keeps your home charger accessible in Home Assistant, whilst still allowing you to use the charging network.",
             "cannot_connect": "Unable to connect to Pod Point. Please try again later.",
             "session": "Unable to create a user session. Please try again later."
         },
@@ -37,8 +28,7 @@
             "single_instance_allowed": "Only a single instance is allowed.",
             "reauth_successful": "Re-authentication was successful",
             "already_configured": "Pod is already configured.",
-            "wrong_account": "Sign in with the account already configured for this integration.",
-            "mfa_expired": "The verification session expired. Start setup again."
+            "wrong_account": "Sign in with the account already configured for this integration."
         }
     },
     "options": {

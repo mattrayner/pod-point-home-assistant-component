@@ -9,7 +9,6 @@ from homeassistant.data_entry_flow import InvalidData
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.update_coordinator import UpdateFailed
-from podpointclient.errors import MfaError, MfaRequired
 from podpointclient.factories import ChargeFactory, FirmwareFactory, PodFactory
 from podpointclient.schedule import Schedule, ScheduleStatus
 import pytest
@@ -467,28 +466,6 @@ async def test_stop_charge_now_service(hass, bypass_get_data):
         )
 
     delete.assert_called_once()
-
-
-async def test_sms_request_failure_is_logged(hass, caplog):
-    """The reason an SMS could not be requested is not lost"""
-    client = MagicMock()
-    client.async_credentials_verified = AsyncMock(side_effect=MfaRequired())
-    client.auth.async_start_mfa = AsyncMock(
-        side_effect=MfaError(400, "Verification request failed")
-    )
-
-    with patch(
-        "custom_components.pod_point.config_flow.PodPointClient", return_value=client
-    ):
-        flow = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": config_entries.SOURCE_USER}
-        )
-        flow = await hass.config_entries.flow.async_configure(
-            flow["flow_id"], MOCK_CONFIG
-        )
-
-    assert flow["errors"] == {"base": "mfa_start"}
-    assert "Verification request failed" in caplog.text
 
 
 @pytest.mark.parametrize("latest_ended,expected", [(True, 0), (False, 5.0)])

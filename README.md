@@ -1,5 +1,8 @@
 # Pod Point Home Assistant Component
 
+> [!IMPORTANT]
+> **Two-factor authentication (2FA) is not supported.** Pod Point have made an active decision to prevent third parties from requesting SMS verification codes, so you are unable to use this integration with 2FA enabled. We recommend disabling 2FA in the 'original' Pod Point app. If you also need to use the charging network, the current workaround is to keep your home charger on an account with 2FA disabled, and create a second Pod Point account with 2FA enabled and your card details added. This keeps your home charger accessible in Home Assistant, whilst still allowing you to use the charging network.
+
 [![GitHub Release][releases-shield]][releases]
 [![GitHub Activity][commits-shield]][commits]
 [![License][license-shield]](LICENSE)
@@ -11,8 +14,6 @@
 [![Community Forum][forum-shield]][forum]
 
 _Unofficial component to integrate with [Pod Point][pod_point_web] Solo/Solo 3 charging points._
-
-> If SMS two-step verification is enabled on your Pod Point account, Home Assistant prompts for the texted code during setup and reauthentication. See [SMS two-factor sign-in](#sms-two-factor-sign-in).
 
 **This component will set up the following platforms and services.**
 
@@ -101,15 +102,6 @@ Once you have installed either manually or via HACS, restart your home assistant
 ### Auto-discovered Pods
 
 Pods are auto-discovered based on their DHCP host and client MAC address. Any device who's host starts with 'podpoint-*' whilst having a MAC address assigned to Espressif will trigger the auto-discovery feature.
-
-### SMS two-factor sign-in
-
-If SMS two-step verification is enabled on your Pod Point account:
-
-1. Enter your email and password as normal. Pod Point sends a code to your phone by text.
-2. Enter the code in the next step. An incorrect code can be retried.
-
-Home Assistant stores a refresh token so you are not asked for a code on every restart. If Pod Point stops accepting it, you will be asked to re-authenticate. Only accounts with a single SMS factor are supported.
 
 ## Charging Allowed switch
 
