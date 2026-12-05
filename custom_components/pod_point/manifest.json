@@ -1,10 +1,12 @@
 {
   "domain": "pod_point",
   "name": "Pod Point",
+  "categories": ["energy.ev_charging"],
   "codeowners": [
     "@mattrayner"
   ],
   "config_flow": true,
+  "connectivity": ["cloud"],
   "dependencies": ["http"],
   "dhcp": [
     {
@@ -564,12 +566,9 @@
   "integration_type": "hub",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/mattrayner/pod-point-home-assistant-component/issues",
-  "quality_scale": "silver",
+  "quality_scale": "platinum",
   "requirements": [
-    "podpointclient==1.7.0",
-    "StrEnum>=0.4,<0.5",
-    "aiodiscover",
-    "scapy"
+    "podpointclient==2.0.2"
   ],
   "version": "2.1.0-beta1"
 }

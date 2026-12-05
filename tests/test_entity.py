@@ -18,6 +18,7 @@ from homeassistant.const import (
     UnitOfEnergy,
 )
 import homeassistant.helpers.aiohttp_client as client
+from homeassistant.helpers.device_registry import DeviceInfo
 from podpointclient.charge_mode import ChargeMode
 from podpointclient.pod import Pod
 from podpointclient.schedule import Schedule, ScheduleStatus
@@ -74,16 +75,18 @@ async def test_pod_point_entity(hass, bypass_get_data):
 
     entity.coordinator.online = True
 
-    assert {
-        "identifiers": {("pod_point", "123456789")},
-        "manufacturer": "Pod Point",
-        "model": "S7-UC-03-ACA",
-        "name": "PSL-123456",
-        "sw_version": "A30P-3.1.22-00001",
-    } == entity.device_info
+    assert (
+        DeviceInfo(
+            identifiers={("pod_point", "123456789")},
+            manufacturer="Pod Point",
+            model="S7-UC-03-ACA",
+            name="PSL-123456",
+            sw_version="A30P-3.1.22-00001",
+        )
+        == entity.device_info
+    )
 
     assert {
-        "address_id": 1234,
         "attribution": "Data provided by https://pod-point.com/",
         "charge_schedules": [
             {
@@ -153,7 +156,6 @@ async def test_pod_point_entity(hass, bypass_get_data):
         "id": 12234,
         "integration": "pod_point",
         "last_contact_at": "2022-02-15T11:18:56+00:00",
-        "location": {"lat": 0.12345, "lng": 2.45678901},
         "model": {
             "id": 123,
             "image_url": None,

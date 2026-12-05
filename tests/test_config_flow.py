@@ -22,7 +22,6 @@ from custom_components.pod_point.const import (
     CONF_HTTP_DEBUG,
     CONF_PASSWORD,
     CONF_REFRESH_TOKEN,
-    CONF_SCAN_INTERVAL,
     DOMAIN,
     PLATFORMS,
     SENSOR,
@@ -188,7 +187,6 @@ async def test_options_flow(hass, bypass_get_data):
             SENSOR: False,
             SWITCH: True,
             UPDATE: True,
-            CONF_SCAN_INTERVAL: 300,
             CONF_HTTP_DEBUG: False,
             CONF_CURRENCY: "GBP",
         }

@@ -4,8 +4,8 @@ from datetime import timedelta
 import logging
 from typing import Any, Dict, List
 
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import callback
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 from podpointclient.charge_mode import ChargeMode
@@ -30,28 +30,28 @@ from .const import (
     DOMAIN,
     NAME,
 )
-from .coordinator import PodPointDataUpdateCoordinator
+from .coordinator import PodPointConfigEntry, PodPointDataUpdateCoordinator
 
 _LOGGER: logging.Logger = logging.getLogger(__package__)
 
 
-class PodPointEntity(CoordinatorEntity):
+class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
     """Pod Point Entity"""
 
     def __init__(
         self,
         coordinator: PodPointDataUpdateCoordinator,
-        config_entry: ConfigEntry,
+        config_entry: PodPointConfigEntry,
         idx: int,
-    ):
+    ) -> None:
         super().__init__(coordinator)
         self.pod_id = idx
         self.config_entry = config_entry
-        self.extra_attrs = {}
+        self.extra_attrs: Dict[str, Any] = {}
 
         self.__update_attrs()
 
-    def __update_attrs(self):
+    def __update_attrs(self) -> None:
         pod: Pod = self.pod
 
         attrs = {
@@ -66,6 +66,9 @@ class PodPointEntity(CoordinatorEntity):
         }
 
         attrs.update(pod.dict)
+        # The home's location is personal data, so it is never put on the state
+        del attrs["location"]
+        del attrs["address_id"]
 
         state = None
         for status in pod.statuses:
@@ -143,7 +146,7 @@ class PodPointEntity(CoordinatorEntity):
         return pod
 
     @property
-    def unique_id(self):
+    def unique_id(self) -> str:
         """Return a unique ID to use for this entity."""
         if self.pod.id:
             return f"{DOMAIN}_{self.pod.id}_{self.pod.ppid}"
@@ -156,22 +159,33 @@ class PodPointEntity(CoordinatorEntity):
         return super().available and typed_coordinator.online is True
 
     @property
-    def device_info(self) -> Dict[str, Any]:
+    def device_info(self) -> DeviceInfo:
         name = NAME
         if len(self.psl) > 0:
             name = self.psl
 
-        dictionary = {
-            "identifiers": {(DOMAIN, self.serial_number)},
-            "name": name,
-            "model": self.model,
-            "manufacturer": NAME,
-        }
+        # Stay with the registered device if the serial number is unavailable
+        identifier = self.coordinator.device_identifiers.get(
+            self.psl, self.serial_number
+        )
 
+        # Built with the constructor, which works whether DeviceInfo is a TypedDict
+        # or, from HA 2026.12, a dataclass. An unknown version is left out.
         if self.firmware_version:
-            dictionary["sw_version"] = self.firmware_version
+            return DeviceInfo(
+                identifiers={(DOMAIN, identifier)},
+                name=name,
+                model=self.model,
+                manufacturer=NAME,
+                sw_version=self.firmware_version,
+            )
 
-        return dictionary
+        return DeviceInfo(
+            identifiers={(DOMAIN, identifier)},
+            name=name,
+            model=self.model,
+            manufacturer=NAME,
+        )
 
     @property
     def extra_state_attributes(self) -> Dict[str, Any]:
@@ -183,7 +197,7 @@ class PodPointEntity(CoordinatorEntity):
         """Is charging allowed by schedule?"""
         pod: Pod = self.coordinator.data[self.pod_id]
         schedules: List[Schedule] = pod.charge_schedules
-        override: ChargeOverride = pod.charge_override
+        override: ChargeOverride | None = pod.charge_override
 
         # Are we in 'manual' mode?
         if pod.charge_mode == ChargeMode.MANUAL:
@@ -203,7 +217,7 @@ class PodPointEntity(CoordinatorEntity):
         if self.__in_overnight_window(schedules, weekday):
             return True
 
-        schedule_for_day: Schedule = next(
+        schedule_for_day: Schedule | None = next(
             (schedule for schedule in schedules if schedule.start_day == weekday),
             None,
         )
@@ -224,10 +238,14 @@ class PodPointEntity(CoordinatorEntity):
             return True
 
         # An active schedule without times cannot be evaluated, we will return False
-        if schedule_for_day.start_time is None or schedule_for_day.end_time is None:
+        if (
+            schedule_for_day.start_time is None
+            or schedule_for_day.end_time is None
+            or schedule_for_day.end_day is None
+        ):
             return False
 
-        def to_int(stringy_int):
+        def to_int(stringy_int: str) -> int:
             return int(stringy_int)
 
         start_time = list(map(to_int, schedule_for_day.start_time.split(":")))
@@ -237,31 +255,17 @@ class PodPointEntity(CoordinatorEntity):
 
         end_time = list(map(to_int, schedule_for_day.end_time.split(":")))
         end_day = schedule_for_day.end_day
-        end_date = None
+        end_date = dt_util.now().replace(
+            hour=end_time[0], minute=end_time[1], second=end_time[2]
+        )
         if end_day < weekday:
             # roll into next week
-            end_time = end_date = dt_util.now().replace(
-                hour=end_time[0], minute=end_time[1], second=end_time[2]
-            )
-
             # How many days do we add to the current date to get to the desired end day?
             day_offset = (7 - weekday) + end_day
-            end_date = end_time + timedelta(days=day_offset)
+            end_date = end_date + timedelta(days=day_offset)
         elif end_day > weekday:
             day_offset = end_day - weekday
-
-            end_time = end_date = dt_util.now().replace(
-                hour=end_time[0], minute=end_time[1], second=end_time[2]
-            )
-            end_date = end_time + timedelta(days=day_offset)
-        else:
-            end_date = dt_util.now().replace(
-                hour=end_time[0], minute=end_time[1], second=end_time[2]
-            )
-
-        # Problem creating the end_date, so we will exit with False
-        if end_date is None:
-            return False
+            end_date = end_date + timedelta(days=day_offset)
 
         in_range = start_date <= dt_util.now() <= end_date
 
@@ -272,7 +276,7 @@ class PodPointEntity(CoordinatorEntity):
     def __in_overnight_window(schedules: List[Schedule], weekday: int) -> bool:
         """Is now within an active window which started yesterday and ends later?"""
         yesterday = (weekday - 2) % 7 + 1
-        schedule: Schedule = next(
+        schedule: Schedule | None = next(
             (schedule for schedule in schedules if schedule.start_day == yesterday),
             None,
         )
@@ -282,6 +286,7 @@ class PodPointEntity(CoordinatorEntity):
             or not schedule.is_active
             or schedule.start_time is None
             or schedule.end_time is None
+            or schedule.start_day is None
             or schedule.end_day is None
             or schedule.end_day == schedule.start_day
         ):
@@ -298,22 +303,22 @@ class PodPointEntity(CoordinatorEntity):
         return now <= end_date
 
     @property
-    def unit_id(self) -> int:
+    def unit_id(self) -> int | None:
         """Return the unit id - used for schedule updates"""
         return self.pod.unit_id
 
     @property
     def psl(self) -> str:
         """Return the PSL - used for identifying multiple pods"""
-        return self.pod.ppid
+        return self.pod.ppid or ""
 
     @property
-    def model(self) -> str:
+    def model(self) -> str | None:
         """Return the model of our podpoint"""
         return self.pod.model.name
 
     @property
-    def firmware_version(self) -> str:
+    def firmware_version(self) -> str | None:
         """Return the pod's firmware version"""
         firmware = None
 
@@ -325,15 +330,13 @@ class PodPointEntity(CoordinatorEntity):
     @property
     def serial_number(self) -> str:
         """Return the serial number, or ppid"""
-        serial_number: str = self.pod.ppid
+        if self.pod.firmware and self.pod.firmware.serial_number:
+            return self.pod.firmware.serial_number
 
-        if self.pod.firmware:
-            serial_number = self.pod.firmware.serial_number
-
-        return serial_number
+        return self.psl
 
     @property
-    def image(self) -> str:
+    def image(self) -> str | None:
         """Return the image url for this model"""
         return self.__pod_image(self.model)
 
@@ -349,7 +352,7 @@ class PodPointEntity(CoordinatorEntity):
         )
 
     @staticmethod
-    def compare_state(state, pod_state) -> str:
+    def compare_state(state: str | None, pod_state: str | None) -> str | None:
         """Given two states, which one is most important"""
         ranking = ATTR_STATE_RANKING
 
@@ -365,6 +368,9 @@ class PodPointEntity(CoordinatorEntity):
         if state_sanitized is None and pod_state_sanitized is not None:
             return pod_state_sanitized
 
+        if state_sanitized is None or pod_state_sanitized is None:
+            return None
+
         try:
             state_rank = ranking.index(state_sanitized)
         except ValueError:
@@ -378,11 +384,11 @@ class PodPointEntity(CoordinatorEntity):
         winner = state_sanitized if state_rank >= pod_rank else pod_state_sanitized
         return winner
 
-    def __pod_image(self, model: str) -> str:
+    def __pod_image(self, model: str | None) -> str | None:
         if model is None:
             return None
 
-        model_slug = self.__model_slug()
+        model_slug = self.__model_slug(model)
         model_type = model_slug[0]
         model_id = model_slug[1]
 
@@ -402,11 +408,11 @@ class PodPointEntity(CoordinatorEntity):
 
         return f"{APP_IMAGE_URL_BASE}/{img.lower()}.png"
 
-    def __model_slug(self) -> List[str]:
-        return self.model.upper()[3:8].split("-")
+    def __model_slug(self, model: str) -> List[str]:
+        return model.upper()[3:8].split("-")
 
     @staticmethod
-    def _td_format(td_object):
+    def _td_format(td_object: timedelta) -> str:
         seconds = int(td_object.total_seconds())
         periods = [
             ("year", 60 * 60 * 24 * 365),

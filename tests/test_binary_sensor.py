@@ -36,8 +36,7 @@ async def setup_sensors(hass) -> List[BinarySensorEntity]:
     # Create a mock entry so we don't have to go through config flow
     config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
 
-    hass.data[DOMAIN] = {}
-    hass.data[DOMAIN][config_entry.entry_id] = coordinator
+    config_entry.runtime_data = coordinator
 
     mock = Mock()
 
@@ -70,19 +69,17 @@ async def test_cloud_connection_sensor(hass, bypass_get_data):
     assert BinarySensorDeviceClass.CONNECTIVITY == status.device_class
     assert EntityCategory.DIAGNOSTIC == status.entity_category
     assert "pod_point_12234_PSL-123456_cloud_connection" == status.unique_id
-    assert "Cloud Connection" == status.name
+    assert "cloud_connection" == status.translation_key
 
     status.pod.connectivity_status = ConnectivityStatus(
         CONNECTIVITY_STATUS_COMPLETE_FIXTURE
     )
     assert status.is_on is True
-    assert "mdi:cloud-check-variant" == status.icon
 
     status.pod.connectivity_status.evses[0].connectivity_state.connectivity_status = (
         "FOO"
     )
     assert status.is_on is False
-    assert "mdi:cloud-off" == status.icon
 
 
 @pytest.mark.asyncio
@@ -94,7 +91,7 @@ async def test_cable_connection_sensor(hass, bypass_get_data):
 
     assert BinarySensorDeviceClass.PLUG == status.device_class
     assert "pod_point_12234_PSL-123456_cable_status" == status.unique_id
-    assert "Cable Status" == status.name
+    assert "cable_status" == status.translation_key
 
     status.extra_attrs[ATTR_STATE] = "charging"
     assert status.is_on is True

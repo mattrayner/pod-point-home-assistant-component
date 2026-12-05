@@ -1,0 +1,63 @@
+{
+    "entity": {
+        "binary_sensor": {
+            "cloud_connection": {
+                "default": "mdi:cloud-off",
+                "state": {
+                    "on": "mdi:cloud-check-variant"
+                }
+            }
+        },
+        "sensor": {
+            "status": {
+                "default": "mdi:ev-plug-type2"
+            },
+            "total_energy": {
+                "default": "mdi:lightning-bolt-outline"
+            },
+            "current_energy": {
+                "default": "mdi:car"
+            },
+            "signal_strength": {
+                "default": "mdi:wifi"
+            },
+            "completed_charge_time": {
+                "default": "mdi:timer"
+            },
+            "last_message_received": {
+                "default": "mdi:message-text-clock"
+            },
+            "charge_mode": {
+                "default": "mdi:car-clock"
+            },
+            "charge_override_end_time": {
+                "default": "mdi:battery-clock"
+            },
+            "total_cost": {
+                "default": "mdi:cash-multiple"
+            },
+            "last_completed_charge_cost": {
+                "default": "mdi:cash"
+            },
+            "account_balance": {
+                "default": "mdi:account-cash"
+            }
+        },
+        "switch": {
+            "charging_allowed": {
+                "default": "mdi:ev-station"
+            },
+            "smart_charge_mode": {
+                "default": "mdi:cog"
+            }
+        }
+    },
+    "services": {
+        "charge_now": {
+            "service": "mdi:ev-station"
+        },
+        "stop_charge_now": {
+            "service": "mdi:stop-circle-outline"
+        }
+    }
+}

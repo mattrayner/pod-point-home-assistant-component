@@ -12,6 +12,10 @@
                 "data": {
                     "email": "Email address",
                     "password": "Password"
+                },
+                "data_description": {
+                    "email": "The email address of your Pod Point account.",
+                    "password": "The password of your Pod Point account."
                 }
             },
             "reauth_confirm": {
@@ -22,13 +26,15 @@
             "auth": "Email/Password authentication failed.",
             "mfa_unsupported": "Pod Point have made an active decision to prevent third parties from requesting SMS verification codes, so you are unable to use this integration with 2FA enabled. We recommend disabling 2FA in the 'original' Pod Point app. If you also need to use the charging network, the current workaround is to keep your home charger on an account with 2FA disabled, and create a second Pod Point account with 2FA enabled and your card details added. This keeps your home charger accessible in Home Assistant, whilst still allowing you to use the charging network.",
             "cannot_connect": "Unable to connect to Pod Point. Please try again later.",
-            "session": "Unable to create a user session. Please try again later."
+            "session": "Unable to create a user session. Please try again later.",
+            "unknown": "Unexpected error. Please check the logs."
         },
         "abort": {
             "single_instance_allowed": "Only a single instance is allowed.",
             "reauth_successful": "Re-authentication was successful",
             "already_configured": "Pod is already configured.",
-            "wrong_account": "Sign in with the account already configured for this integration."
+            "wrong_account": "Sign in with the account already configured for this integration.",
+            "reconfigure_successful": "Reconfiguration was successful"
         }
     },
     "options": {
@@ -38,10 +44,17 @@
                     "binary_sensor": "Cable status sensor enabled.",
                     "sensor": "Pod status, energy and cost sensors enabled.",
                     "switch": "Charging switch enabled.",
-                    "scan_interval": "Poll interval (seconds)",
                     "http_debug": "Enable verbose HTTP logging.",
                     "update": "Enable firmware sensor.",
                     "currency": "Currency used for cost sensors"
+                },
+                "data_description": {
+                    "binary_sensor": "Create the cable and cloud connection binary sensors.",
+                    "sensor": "Create the sensors.",
+                    "switch": "Create the charging switches.",
+                    "update": "Create the firmware update entity.",
+                    "http_debug": "Writes Pod Point responses, including personal details, to the debug log. Only enable while troubleshooting.",
+                    "currency": "The unit shown on the cost sensors. Values are not converted."
                 }
             }
         }
@@ -61,6 +74,130 @@
                     "waiting-for-schedule": "Waiting for schedule",
                     "connected-waiting-for-schedule": "Connected but waiting for schedule",
                     "charge-override": "Charging now (schedule override)"
+                },
+                "name": "Status"
+            },
+            "completed_charge_time": {
+                "name": "Completed Charge Time"
+            },
+            "total_energy": {
+                "name": "Total Energy"
+            },
+            "current_energy": {
+                "name": "Current Energy"
+            },
+            "signal_strength": {
+                "name": "Signal Strength"
+            },
+            "last_message_received": {
+                "name": "Last Message Received"
+            },
+            "total_cost": {
+                "name": "Total Cost"
+            },
+            "last_completed_charge_cost": {
+                "name": "Last Completed Charge Cost"
+            },
+            "charge_mode": {
+                "name": "Charge Mode"
+            },
+            "charge_override_end_time": {
+                "name": "Charge Override End Time"
+            },
+            "account_balance": {
+                "name": "Pod Point Balance"
+            }
+        },
+        "binary_sensor": {
+            "cable_status": {
+                "name": "Cable Status"
+            },
+            "cloud_connection": {
+                "name": "Cloud Connection"
+            }
+        },
+        "switch": {
+            "charging_allowed": {
+                "name": "Charging Allowed"
+            },
+            "smart_charge_mode": {
+                "name": "Smart Charge Mode"
+            }
+        },
+        "update": {
+            "firmware_update": {
+                "name": "Firmware update"
+            }
+        }
+    },
+    "exceptions": {
+        "auth_failed": {
+            "message": "There was a problem logging in to your Pod Point account."
+        },
+        "cannot_connect": {
+            "message": "Unable to connect to Pod Point."
+        },
+        "unexpected_error": {
+            "message": "Unexpected error from Pod Point ({error}). If this persists, please contact the developer."
+        },
+        "pods_changed": {
+            "message": "The pods on this Pod Point account have changed."
+        },
+        "command_rejected": {
+            "message": "Pod Point did not accept the request."
+        },
+        "schedule_rejected": {
+            "message": "Pod Point did not accept the schedule update."
+        },
+        "charge_mode_rejected": {
+            "message": "Pod Point did not accept the charge mode update."
+        },
+        "charging_override_active": {
+            "message": "Charging cannot be blocked while in manual mode or while a charge override is active."
+        },
+        "entry_not_found": {
+            "message": "No Pod Point account was found for that config entry."
+        },
+        "entry_not_loaded": {
+            "message": "That Pod Point account is not currently loaded."
+        },
+        "single_pod_only": {
+            "message": "This action only supports accounts with 1 pod, found {count}."
+        },
+        "no_duration": {
+            "message": "Please pass an hours, minutes or seconds value greater than 0."
+        }
+    },
+    "services": {
+        "charge_now": {
+            "name": "Set Pod Point Pod to 'Charge Now'",
+            "description": "Sets a pod to 'Charge Now' for a duration specified. Used to override a schedule temporarily, allowing you to charge for a certain period only. Please allow 5 minutes for mode to change on the pod.",
+            "fields": {
+                "config_entry_id": {
+                    "name": "Pod Point Account",
+                    "description": "The account we will be setting a charge_now value for."
+                },
+                "hours": {
+                    "name": "Hour(s)",
+                    "description": "How many hours would you like to enable 'Charge Now' for?"
+                },
+                "minutes": {
+                    "name": "Minute(s)",
+                    "description": "How many minutes would you like to enable 'Charge Now' for?"
+                },
+                "seconds": {
+                    "name": "Seconds(s)",
+                    "description": "How many seconds would you like to enable 'Charge Now' for?"
+                }
+            }
+        },
+        "stop_charge_now": {
+            "name": "Stop Pod Point Pod 'Charge Now'",
+            "description": "Ends a pod's 'Charge Now' mode. Please allow 5 minutes for mode to change on the pod.",
+            "fields": {
+                "config_entry_id": {
+                    "name": "Pod Point Account",
+                    "description": "The account we will be stopping a charge_now value for."
                 }
             }
         }
