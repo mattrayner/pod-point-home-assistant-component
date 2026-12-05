@@ -28,7 +28,7 @@ Platform | Description
 `sensor` (*Total Cost) | Show the total cost of all ***completed* charges.
 `sensor` (Last ***Completed* Charge Cost) | Show the total cost of the last ***completed* charge.
 `sensor` (Completed charge time) | Show a combined 'charge time' value from all charges for a given pod.
-`sensor` (Balance) | Shows the balance on your PodPoint account.
+`sensor` (Balance) | Shows the balance on your Pod Point account.
 `sensor` (Charge Mode) | Shows the charge mode your pod is currently in/
 `sensor` (***Charge Override End Time) | Shows the end time for any configured 'charge now' override.
 `sensor` (Signal Strength) | Shows WiFi signal strength of a given pod.
