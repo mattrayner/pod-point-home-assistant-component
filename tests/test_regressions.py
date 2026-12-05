@@ -50,11 +50,13 @@ from .test_coordinator import subject, subject_with_data
 
 @pytest.mark.parametrize("handler", [handle_charge_now, handle_stop_charge_now])
 async def test_services_reject_multiple_pods(hass, handler):
-    """Services explain that only single pod accounts are supported"""
-    coordinator = Mock(pods=[Mock(), Mock()])
+    """Services ask for a pod to be chosen when there are several"""
+    coordinator = Mock(pods=[Mock(), Mock()], missing_pod_ids=set())
 
-    with pytest.raises(PodPointServiceException):
+    with pytest.raises(PodPointServiceException) as error:
         await handler(hass, coordinator, Mock(data={"hours": 1}))
+
+    assert error.value.translation_key == "choose_pod"
 
 
 async def test_charges_fetched_when_none_known(hass, bypass_get_data):
@@ -337,11 +339,11 @@ async def test_rejected_stop_charge_now(hass):
     async def send(command):
         return await command
 
-    coordinator = Mock(pods=[Mock()], async_send_command=send)
+    coordinator = Mock(pods=[Mock()], missing_pod_ids=set(), async_send_command=send)
     coordinator.api.async_delete_charge_override = AsyncMock(return_value=False)
 
     with pytest.raises(PodPointServiceException):
-        await handle_stop_charge_now(hass, coordinator, Mock())
+        await handle_stop_charge_now(hass, coordinator, Mock(data={}))
 
 
 async def test_stored_scan_interval_ignored(hass, bypass_get_data):

@@ -277,9 +277,9 @@ async def test_stored_null_identifier_loads(hass, hass_storage):
     add_entry(hass)
     device = add_device(hass, None)
     registry = dr.async_get(hass)
-    await registry._store.async_save(registry._data_to_save())
-
     loaded = dr.DeviceRegistry(hass)
+    # The test registry's own store does not write in older releases
+    await loaded._store.async_save(registry._data_to_save())
     await loaded.async_load()
 
     assert loaded.async_get(device.id).identifiers == {(DOMAIN, None)}
