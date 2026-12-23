@@ -280,6 +280,18 @@ Updated Charges: %s\nCombined Charges: %s",
         except APIError as exception:
             # An error with a success status is an unreadable reply, not a rejection
             unreadable = exception.status is not None and 200 <= exception.status < 300
+            if not unreadable:
+                _LOGGER.warning(
+                    "Pod Point rejected command (%s): %s",
+                    exception.status,
+                    exception,
+                )
+            else:
+                _LOGGER.debug(
+                    "Unreadable Pod Point reply (%s): %s",
+                    exception.status,
+                    exception,
+                )
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="cannot_connect" if unreadable else "command_rejected",
@@ -544,6 +556,21 @@ Updated Charges: %s\nCombined Charges: %s",
                 if pod.charging_state is not None:
                     pod.charging_state = pod.charging_state.lower().replace("_", "-")
 
-                new_pods_by_id[pod.unit_id] = pod
+            if hasattr(self.api, "async_get_smart_charging_status"):
+                pod.smart_charging_status = await self.api.async_get_smart_charging_status(
+                    pod=pod
+                )
+
+            if getattr(pod, "smart_charging_status", None) is not None:
+                if hasattr(self.api, "async_get_charger_charge_overrides"):
+                    pod.charge_override = await self.api.async_get_charger_charge_overrides(
+                        pod=pod
+                    )
+                if hasattr(self.api, "async_get_manual_schedules"):
+                    pod.manual_schedules = await self.api.async_get_manual_schedules(
+                        pod=pod
+                    )
+
+            new_pods_by_id[pod.unit_id] = pod
 
         return new_pods_by_id

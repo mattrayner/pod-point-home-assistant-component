@@ -1,7 +1,7 @@
 """Binary sensor platform for pod_point."""
 
 import logging
-from typing import cast
+from typing import Any, cast
 
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
@@ -15,6 +15,7 @@ from podpointclient.pod import Pod
 from .const import ATTR_CONNECTION_STATE_ONLINE, ATTR_STATE, ATTRIBUTION, DOMAIN
 from .coordinator import PodPointConfigEntry, PodPointDataUpdateCoordinator
 from .entity import PodPointEntity
+from .schedule import compute_charging_availability
 
 _LOGGER: logging.Logger = logging.getLogger(__package__)
 
@@ -42,6 +43,10 @@ async def async_setup_entry(
         cloud_sensor = PodPointCloudConnectionSensor(coordinator, entry, i)
         cloud_sensor.pod_id = i
         sensors.append(cloud_sensor)
+
+        availability_sensor = PodPointChargingAvailableSensor(coordinator, entry, i)
+        availability_sensor.pod_id = i
+        sensors.append(availability_sensor)
 
     async_add_devices(sensors)
 
@@ -98,3 +103,33 @@ class PodPointCloudConnectionSensor(PodPointEntity, BinarySensorEntity):
             self.pod.connectivity_status.connectivity_status
             == ATTR_CONNECTION_STATE_ONLINE
         )
+
+
+class PodPointChargingAvailableSensor(PodPointEntity, BinarySensorEntity):
+    """Whether charging is currently allowed based on overrides, smart mode, and schedules."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "charging_available"
+
+    @property
+    def unique_id(self) -> str:
+        return f"{super().unique_id}_charging_available"
+
+    @property
+    def is_on(self) -> bool | None:
+        return compute_charging_availability(self.pod).available
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        info = compute_charging_availability(self.pod)
+        return {
+            "source": info.source,
+            "reason": info.reason,
+            "available_from": info.available_from.isoformat()
+            if info.available_from
+            else None,
+            "available_to": info.available_to.isoformat()
+            if info.available_to
+            else None,
+            "schedules": info.schedules,
+        }

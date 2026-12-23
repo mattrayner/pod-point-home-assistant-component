@@ -76,50 +76,71 @@
                 "name": "Status"
             },
             "completed_charge_time": {
-                "name": "Completed Charge Time"
+                "name": "Total charging time"
             },
             "total_energy": {
-                "name": "Total Energy"
+                "name": "Total energy"
             },
             "current_energy": {
-                "name": "Current Energy"
+                "name": "Current session energy"
             },
             "signal_strength": {
-                "name": "Signal Strength"
+                "name": "Signal strength"
             },
             "last_message_received": {
-                "name": "Last Message Received"
+                "name": "Last message received"
             },
             "total_cost": {
-                "name": "Total Cost"
+                "name": "Total cost"
             },
             "last_completed_charge_cost": {
-                "name": "Last Completed Charge Cost"
+                "name": "Last completed charge cost"
             },
             "charge_mode": {
-                "name": "Charge Mode"
+                "name": "Charge mode"
             },
             "charge_override_end_time": {
-                "name": "Charge Override End Time"
+                "name": "Boost end time"
+            },
+            "charge_schedule": {
+                "name": "Charge schedule"
+            },
+            "charging_available_from": {
+                "name": "Charging available from"
+            },
+            "charging_available_to": {
+                "name": "Charging available to"
             },
             "account_balance": {
-                "name": "Pod Point Balance"
+                "name": "Pod Point balance"
             }
         },
         "binary_sensor": {
             "cable_status": {
-                "name": "Cable Status"
+                "name": "Cable connected"
             },
             "cloud_connection": {
-                "name": "Cloud Connection"
+                "name": "Cloud connection"
+            },
+            "charging_available": {
+                "name": "Charging available"
+            }
+        },
+        "select": {
+            "basic_charge_mode": {
+                "name": "Basic charging mode",
+                "state": {
+                    "scheduled": "Scheduled",
+                    "always_on": "Always on"
+                }
             }
         },
         "switch": {
             "charging_allowed": {
-                "name": "Charging Allowed"
+                "name": "Charging allowed"
             },
             "smart_charge_mode": {
-                "name": "Smart Charge Mode"
+                "name": "Smart charging"
             }
         },
         "update": {
