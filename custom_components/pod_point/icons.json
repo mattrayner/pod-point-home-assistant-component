@@ -8,9 +8,9 @@
                 }
             },
             "charging_available": {
-                "default": "mdi:power-plug-off",
+                "default": "mdi:ev-plug-type2",
                 "state": {
-                    "on": "mdi:ev-plug-type2"
+                    "off": "mdi:power-plug-off"
                 }
             }
         },

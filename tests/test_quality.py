@@ -36,6 +36,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.pod_point import (
     async_remove_config_entry_device,
     binary_sensor,
+    select,
     sensor,
     switch,
     update,
@@ -146,6 +147,8 @@ def test_every_translation_key_is_translated():
     for platform, keys in icons["entity"].items():
         assert set(keys) <= set(strings["entity"][platform])
     assert set(strings["entity"]) == set(PLATFORMS)
+    for section in ("data", "data_description"):
+        assert set(PLATFORMS) <= set(strings["options"]["step"]["user"][section])
 
 
 async def test_actions_exist_without_an_entry(hass):
@@ -407,7 +410,7 @@ async def test_cloud_connection_without_data(hass, bypass_get_data):
         assert sensor.is_on is False
 
 
-@pytest.mark.parametrize("platform", [binary_sensor, sensor, switch, update])
+@pytest.mark.parametrize("platform", [binary_sensor, select, sensor, switch, update])
 async def test_no_entities_while_offline(hass, platform):
     add = Mock()
     entry = Mock(runtime_data=Mock(online=False))

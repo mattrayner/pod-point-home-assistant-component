@@ -10,10 +10,12 @@ import aiohttp
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CALLBACK_TYPE, HassJob, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers import issue_registry as ir, update_coordinator
+from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 from podpointclient.charge import Charge
 from podpointclient.client import PodPointClient
 from podpointclient.errors import (
@@ -27,6 +29,7 @@ from podpointclient.pod import Firmware, Pod
 from podpointclient.user import User
 
 from .const import DOMAIN, LIMITED_POD_INCLUDES
+from .schedule import async_load_time_zone, next_availability_change
 
 _LOGGER: logging.Logger = logging.getLogger(__package__)
 
@@ -68,6 +71,8 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
         # Successful refreshes in a row which each device or pod has been absent
         # from. Setup replaces this with one which outlives reloads.
         self.absences: Dict[str, int] = {}
+        # Cancels the update due when charging next becomes available or unavailable
+        self._cancel_boundary: CALLBACK_TYPE | None = None
         self.home_charges: List[Charge] = []
         # Every charge fetched, from any location, and whether it was marked as home
         self._fetched_charges: Dict[int, bool] = {}
@@ -262,6 +267,42 @@ Updated Charges: %s\nCombined Charges: %s",
                 translation_key="unexpected_error",
                 translation_placeholders={"error": type(exception).__name__},
             ) from exception
+
+    @callback
+    def async_update_listeners(self) -> None:
+        """Update the entities, and again once a schedule or boost starts or ends."""
+        super().async_update_listeners()
+        self.__cancel_boundary_update()
+
+        now = dt_util.utcnow()
+        changes = [
+            change
+            for pod in self.data or []
+            if (change := next_availability_change(pod, now)) is not None
+        ]
+        # A reload can shut us down while a refresh is still finishing
+        if changes and not self._shutdown_requested:
+            self._cancel_boundary = async_track_point_in_utc_time(
+                self.hass,
+                HassJob(self.__async_boundary_reached, cancel_on_shutdown=True),
+                min(changes),
+            )
+
+    @callback
+    def __async_boundary_reached(self, _: datetime) -> None:
+        self._cancel_boundary = None
+        self.async_update_listeners()
+
+    @callback
+    def __cancel_boundary_update(self) -> None:
+        if self._cancel_boundary is not None:
+            self._cancel_boundary()
+            self._cancel_boundary = None
+
+    async def async_shutdown(self) -> None:
+        """Stop updating."""
+        self.__cancel_boundary_update()
+        await super().async_shutdown()
 
     async def async_send_command[_T](self, command: Awaitable[_T]) -> _T:
         """Await a command sent to Pod Point, raising errors suitable for the user."""
@@ -543,6 +584,8 @@ Updated Charges: %s\nCombined Charges: %s",
     ) -> Dict[int | None, Pod]:
         _LOGGER.debug("=== POD CONNECTION STATUS UPDATE ===")
 
+        was_pod_home = {pod.id: pod.is_pod_home for pod in self.pods}
+
         # flat_pods = [item for row in new_pods_by_id.values() for item in row]
         # Fetch connection status for each pod
         for pod in new_pods_by_id.values():
@@ -556,20 +599,26 @@ Updated Charges: %s\nCombined Charges: %s",
                 if pod.charging_state is not None:
                     pod.charging_state = pod.charging_state.lower().replace("_", "-")
 
-            if hasattr(self.api, "async_get_smart_charging_status"):
-                pod.smart_charging_status = (
-                    await self.api.async_get_smart_charging_status(pod=pod)
+            pod.smart_charging_status = await self.api.async_get_smart_charging_status(
+                pod=pod
+            )
+
+            if pod.is_pod_home:
+                # Moved to Pod Home since setup, so it needs different entities
+                if was_pod_home.get(pod.id) is False and self.config_entry is not None:
+                    self.hass.config_entries.async_schedule_reload(
+                        self.config_entry.entry_id
+                    )
+
+                pod.charge_override = await self.api.async_get_charger_charge_overrides(
+                    pod=pod
+                )
+                pod.manual_schedules = await self.api.async_get_manual_schedules(
+                    pod=pod
                 )
 
-            if getattr(pod, "smart_charging_status", None) is not None:
-                if hasattr(self.api, "async_get_charger_charge_overrides"):
-                    pod.charge_override = (
-                        await self.api.async_get_charger_charge_overrides(pod=pod)
-                    )
-                if hasattr(self.api, "async_get_manual_schedules"):
-                    pod.manual_schedules = await self.api.async_get_manual_schedules(
-                        pod=pod
-                    )
+            # Ready for the schedule sensors
+            await async_load_time_zone(pod)
 
             new_pods_by_id[pod.unit_id] = pod
 

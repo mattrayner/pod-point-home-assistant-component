@@ -153,3 +153,117 @@ def test_no_active_schedules_is_unscheduled_available():
     assert info.schedule_summary == "Off"
     assert info.available_from is None
     assert info.available_to is None
+
+
+def _pod_with(*windows, tz="Europe/London"):
+    """A pod with (start_day, start_time, end_day, end_time) windows."""
+    pod = Pod(data={"ppid": "PSL-1", "timezone": tz})
+    pod.smart_charging_status = "INACTIVE"
+    pod.manual_schedules = [
+        Schedule(
+            uid=None,
+            start_day=start_day,
+            start_time=start_time,
+            end_day=end_day,
+            end_time=end_time,
+            status=ScheduleStatus(is_active=True),
+        )
+        for start_day, start_time, end_day, end_time in windows
+    ]
+    return pod
+
+
+def _utc(*args):
+    return datetime(*args, tzinfo=timezone.utc)
+
+
+def test_window_while_the_clocks_go_back():
+    # 01:00-02:00 happens twice on 2026-10-25. 01:30 means the first time
+    pod = _pod_with((7, "01:30", 7, "04:30"))
+    info = compute_charging_availability(pod, now=_utc(2026, 10, 25, 1, 15))
+    assert info.available is True
+    assert info.available_from == _utc(2026, 10, 25, 0, 30)
+    assert info.available_to == _utc(2026, 10, 25, 4, 30)
+
+    pod = _pod_with((7, "00:30", 7, "01:30"))
+    info = compute_charging_availability(pod, now=_utc(2026, 10, 25, 1, 15))
+    assert info.available is False
+    assert info.available_from == _utc(2026, 11, 1, 0, 30)
+
+
+def test_window_while_the_clocks_go_forward():
+    # 01:00-02:00 does not happen on 2026-03-29
+    pod = _pod_with((7, "01:30", 7, "02:30"))
+    info = compute_charging_availability(pod, now=_utc(2026, 3, 28, 12, 0))
+    assert info.available is False
+    assert info.available_from == _utc(2026, 4, 5, 0, 30)
+    assert info.available_to == _utc(2026, 4, 5, 1, 30)
+
+
+def test_times_are_in_the_pods_time_zone():
+    pod = _pod_with((3, "00:30", 3, "04:30"), tz="America/New_York")
+    info = compute_charging_availability(pod, now=_utc(2026, 12, 23, 6, 0))
+    assert info.available_from == _utc(2026, 12, 23, 5, 30)
+    assert info.reason == "Inside active schedule window (00:30–04:30)"
+
+
+def test_unknown_time_zone_is_utc():
+    for tz in ("Not/AZone", "../bad", None):
+        pod = _pod_with((3, "00:30", 3, "04:30"), tz=tz)
+        info = compute_charging_availability(pod, now=_utc(2026, 12, 23, 1, 0))
+        assert info.available_from == _utc(2026, 12, 23, 0, 30)
+
+
+def test_adjacent_and_overlapping_windows_are_joined():
+    pod = _pod_with(
+        (3, "00:30", 3, "02:00"), (3, "02:00", 3, "04:00"), (3, "03:00", 3, "05:00")
+    )
+    info = compute_charging_availability(pod, now=_utc(2026, 12, 23, 1, 0))
+    assert info.available_from == _utc(2026, 12, 23, 0, 30)
+    assert info.available_to == _utc(2026, 12, 23, 5, 0)
+
+
+def test_scheduled_all_week_has_no_end():
+    pod = _pod_with(*[(day, "00:00", day % 7 + 1, "00:00") for day in range(1, 8)])
+    info = compute_charging_availability(pod, now=_utc(2026, 12, 23, 1, 0))
+    assert info.available is True
+    assert info.available_from is None
+    assert info.available_to is None
+
+
+def test_unexpected_days():
+    pod = _pod_with(("3", "00:30", "3", "04:30"), ("MONDAY", "00:30", None, "04:30"))
+    info = compute_charging_availability(pod, now=_utc(2026, 12, 23, 1, 0))
+    assert info.available is True
+    assert info.schedule_summary == "Wed 00:30–04:30"
+    assert [entry["day"] for entry in info.schedules] == ["Wednesday", "MONDAY"]
+
+
+def test_summary_only_says_daily_for_every_day():
+    pod = _pod_with(*[(1, "00:30", 1, "04:30")] * 7)
+    info = compute_charging_availability(pod, now=_utc(2026, 12, 23, 1, 0))
+    assert info.schedule_summary == "Mon 00:30–04:30"
+
+
+def test_boost_expires_relative_to_now():
+    pod = _pod_with((3, "00:30", 3, "04:30"))
+    pod.charge_override = ChargeOverride(
+        data={
+            "requested_at": "2026-12-23T10:00:00+00:00",
+            "ends_at": "2026-12-23T11:00:00+00:00",
+        }
+    )
+    during = compute_charging_availability(pod, now=_utc(2026, 12, 23, 10, 59))
+    after = compute_charging_availability(pod, now=_utc(2026, 12, 23, 11, 0))
+    assert (during.source, during.available) == ("boost", True)
+    assert (after.source, after.available) == ("schedule", False)
+
+
+def test_smart_charging_ignores_a_leftover_always_on_override():
+    pod = _pod_with((3, "00:30", 3, "04:30"))
+    pod.smart_charging_status = "ACTIVE"
+    pod.charge_override = ChargeOverride(
+        data={"requested_at": "2026-12-23T10:00:00+00:00"}
+    )
+    info = compute_charging_availability(pod, now=_utc(2026, 12, 23, 12, 0))
+    assert info.source == "smart_charging"

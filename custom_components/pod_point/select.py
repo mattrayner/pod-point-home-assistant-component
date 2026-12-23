@@ -5,7 +5,7 @@ import logging
 
 from homeassistant.components.select import SelectEntity
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from podpointclient.client import PodPointClient
 
@@ -33,7 +33,7 @@ async def async_setup_entry(
 
     selects: list[SelectEntity] = []
     for index, pod in enumerate(coordinator.data):
-        if getattr(pod, "smart_charging_status", None) is not None:
+        if pod.is_pod_home:
             selects.append(PodPointBasicChargeModeSelect(coordinator, entry, index))
 
     if selects:
@@ -53,10 +53,7 @@ class PodPointBasicChargeModeSelect(PodPointEntity, SelectEntity):
 
     @property
     def available(self) -> bool:
-        return (
-            super().available
-            and getattr(self.pod, "smart_charging_status", None) == "INACTIVE"
-        )
+        return super().available and self.pod.smart_charging_status == "INACTIVE"
 
     @property
     def current_option(self) -> str:
@@ -71,6 +68,16 @@ class PodPointBasicChargeModeSelect(PodPointEntity, SelectEntity):
 
     async def async_select_option(self, option: str) -> None:
         """Switch Pod Home basic charge mode between Scheduled and Always On."""
+        # Actions do not check that an entity is available
+        if self.coordinator.pods_unconfirmed or not super().available:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="pod_missing"
+            )
+        if self.pod.smart_charging_status != "INACTIVE":
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="smart_charging_on"
+            )
+
         api: PodPointClient = self.coordinator.api
         if option == OPTION_ALWAYS_ON:
             accepted = await self.coordinator.async_send_command(
@@ -83,6 +90,7 @@ class PodPointBasicChargeModeSelect(PodPointEntity, SelectEntity):
         else:
             raise ValueError(f"Unsupported basic charge mode option: {option}")
 
+        # Refresh even if unconfirmed, as the change may still have been made
         self.coordinator.last_message_at = datetime.now(timezone.utc)
         await self.coordinator.async_request_refresh()
 

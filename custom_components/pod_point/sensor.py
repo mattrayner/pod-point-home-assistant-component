@@ -42,7 +42,6 @@ from .const import (
 )
 from .coordinator import PodPointConfigEntry, PodPointDataUpdateCoordinator
 from .entity import PodPointEntity
-from .schedule import compute_charging_availability
 
 _LOGGER: logging.Logger = logging.getLogger(__package__)
 
@@ -420,7 +419,12 @@ class PodPointChargeModeEntity(
 ):
     """pod_point charge mode sensor class."""
 
-    _attr_options = [ChargeMode.MANUAL, ChargeMode.SMART, ChargeMode.OVERRIDE]
+    _attr_options = [
+        ChargeMode.MANUAL,
+        ChargeMode.SMART,
+        ChargeMode.OVERRIDE,
+        ChargeMode.SCHEDULED,
+    ]
     _attr_has_entity_name = True
     _attr_translation_key = "charge_mode"
     _attr_device_class = SensorDeviceClass.ENUM
@@ -700,11 +704,11 @@ class PodPointChargeScheduleSensor(PodPointEntity, SensorEntity):
 
     @property
     def native_value(self) -> str:
-        return compute_charging_availability(self.pod).schedule_summary
+        return self.availability.schedule_summary
 
     @property
     def extra_state_attributes(self) -> Dict[str, Any]:
-        info = compute_charging_availability(self.pod)
+        info = self.availability
         return {
             "source": info.source,
             "schedules": info.schedules,
@@ -728,11 +732,11 @@ class PodPointChargingAvailableFromSensor(PodPointEntity, SensorEntity):
 
     @property
     def native_value(self) -> datetime | None:
-        return compute_charging_availability(self.pod).available_from
+        return self.availability.available_from
 
     @property
     def extra_state_attributes(self) -> Dict[str, Any]:
-        info = compute_charging_availability(self.pod)
+        info = self.availability
         return {"source": info.source, "reason": info.reason}
 
     @property
@@ -753,11 +757,11 @@ class PodPointChargingAvailableToSensor(PodPointEntity, SensorEntity):
 
     @property
     def native_value(self) -> datetime | None:
-        return compute_charging_availability(self.pod).available_to
+        return self.availability.available_to
 
     @property
     def extra_state_attributes(self) -> Dict[str, Any]:
-        info = compute_charging_availability(self.pod)
+        info = self.availability
         return {"source": info.source, "reason": info.reason}
 
     @property

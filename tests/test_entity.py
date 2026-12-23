@@ -95,7 +95,6 @@ async def test_pod_point_entity(hass, bypass_get_data):
                 "start_day": 1,
                 "start_time": "06:00:00",
                 "status": {"is_active": False},
-                "uid": "24b342c8-8cbb-11ec-1111-0a9268fc07a0",
             },
             {
                 "end_day": 2,
@@ -103,7 +102,6 @@ async def test_pod_point_entity(hass, bypass_get_data):
                 "start_day": 2,
                 "start_time": "02:00:00",
                 "status": {"is_active": False},
-                "uid": "24b8aeac-8cbb-11ec-2222-0a9268fc07a0",
             },
             {
                 "end_day": 3,
@@ -111,7 +109,6 @@ async def test_pod_point_entity(hass, bypass_get_data):
                 "start_day": 3,
                 "start_time": "02:00:00",
                 "status": {"is_active": False},
-                "uid": "24bb6606-8cbb-11ec-3333-0a9268fc07a0",
             },
             {
                 "end_day": 4,
@@ -119,7 +116,6 @@ async def test_pod_point_entity(hass, bypass_get_data):
                 "start_day": 4,
                 "start_time": "02:00:00",
                 "status": {"is_active": False},
-                "uid": "24be0168-8cbb-11ec-4444-0a9268fc07a0",
             },
             {
                 "end_day": 5,
@@ -127,7 +123,6 @@ async def test_pod_point_entity(hass, bypass_get_data):
                 "start_day": 5,
                 "start_time": "02:00:00",
                 "status": {"is_active": False},
-                "uid": "24c089b0-8cbb-11ec-5555-0a9268fc07a0",
             },
             {
                 "end_day": 6,
@@ -135,7 +130,6 @@ async def test_pod_point_entity(hass, bypass_get_data):
                 "start_day": 6,
                 "start_time": "02:00:00",
                 "status": {"is_active": False},
-                "uid": "24c346aa-8cbb-11ec-6666-0a9268fc07a0",
             },
             {
                 "end_day": 7,
@@ -143,7 +137,6 @@ async def test_pod_point_entity(hass, bypass_get_data):
                 "start_day": 7,
                 "start_time": "02:00:00",
                 "status": {"is_active": False},
-                "uid": "24c6bf10-8cbb-11ec-7777-0a9268fc07a0",
             },
         ],
         "commissioned_at": "2022-01-25T09:00:00+00:00",
@@ -206,7 +199,6 @@ async def test_pod_point_entity(hass, bypass_get_data):
         "unit_id": 123456,
         "total_cost": 0,
         "firmware": {
-            "serial_number": "123456789",
             "update_status": {"is_update_available": False},
             "version_info": {"manifest_id": "A30P-3.1.22-00001"},
         },

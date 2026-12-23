@@ -203,6 +203,9 @@
         "device_on_several_accounts": {
             "message": "That pod is on more than one Pod Point account. Choose an account as well."
         },
+        "smart_charging_on": {
+            "message": "Smart charging is on, so the basic charging mode has no effect. Turn smart charging off first."
+        },
         "pod_missing": {
             "message": "That pod was not in the latest data from Pod Point, so nothing was sent. Please try again later."
         },

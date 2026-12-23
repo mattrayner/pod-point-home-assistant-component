@@ -15,7 +15,6 @@ from podpointclient.pod import Pod
 from .const import ATTR_CONNECTION_STATE_ONLINE, ATTR_STATE, ATTRIBUTION, DOMAIN
 from .coordinator import PodPointConfigEntry, PodPointDataUpdateCoordinator
 from .entity import PodPointEntity
-from .schedule import compute_charging_availability
 
 _LOGGER: logging.Logger = logging.getLogger(__package__)
 
@@ -117,11 +116,11 @@ class PodPointChargingAvailableSensor(PodPointEntity, BinarySensorEntity):
 
     @property
     def is_on(self) -> bool | None:
-        return compute_charging_availability(self.pod).available
+        return self.availability.available
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        info = compute_charging_availability(self.pod)
+        info = self.availability
         return {
             "source": info.source,
             "reason": info.reason,
