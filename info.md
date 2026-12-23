@@ -257,6 +257,18 @@ Some entities have clearer names | Everyone | Existing installs keep their entit
 
 Other chargers keep the **Charging allowed** switch, so only steps 1 and 4 apply.
 
+### If your charger becomes unavailable
+
+In testing, every entity became unavailable once, for about two minutes after starting a boost. We do not know why, and it did not happen again. The integration retries every 5 minutes. To retry sooner, go to **Developer tools** > **Actions** and refresh one of your charger's entities:
+
+```yaml
+action: homeassistant.update_entity
+target:
+  entity_id: sensor.psl_xxxxxx_status
+```
+
+If it is still unavailable, wait a minute and try again. Commands sent while the charger is unavailable may not be applied, so check its mode once it is back. If this happens to you, please [open an issue](https://github.com/mattrayner/pod-point-home-assistant-component/issues) with your diagnostics file and the time it happened.
+
 ## Breaking change: personal data removed from attributes
 
 Personal data is no longer exposed as entity state attributes. Update any templates, automations or cards which read these.

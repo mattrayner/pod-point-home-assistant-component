@@ -371,6 +371,18 @@ Some entities have clearer names | Everyone | Existing installs keep their entit
 
 Other chargers keep the **Charging allowed** switch, so only steps 1 and 4 apply.
 
+### If your charger becomes unavailable
+
+In testing, every entity became unavailable once, for about two minutes after starting a boost. We do not know why, and it did not happen again. The integration retries every 5 minutes. To retry sooner, go to **Developer tools** > **Actions** and refresh one of your charger's entities:
+
+```yaml
+action: homeassistant.update_entity
+target:
+  entity_id: sensor.psl_xxxxxx_status
+```
+
+If it is still unavailable, wait a minute and try again. Commands sent while the charger is unavailable may not be applied, so check its mode once it is back. If this happens to you, please [open an issue](https://github.com/mattrayner/pod-point-home-assistant-component/issues) with your diagnostics file and the time it happened.
+
 ## Breaking change: personal data removed from attributes
 
 Personal data is no longer exposed as entity state attributes. Update any templates, automations or cards which read these.
@@ -443,7 +455,7 @@ automation:
 Symptom | What to do
 ---|---
 Sign in fails with a two-factor authentication message | See the notice at the top of this page.
-Entities are unavailable | Pod Point could not be reached, or left the pod out of its latest response. The integration retries by itself; check the Pod Point app and your logs.
+Entities are unavailable | Pod Point could not be reached, or left the pod out of its latest response. The integration retries every 5 minutes, or you can [refresh it yourself](#if-your-charger-becomes-unavailable). Check the Pod Point app and your logs.
 Cable connected is unavailable | The pod reports that it is not online. Check its Wi-Fi connection.
 A pod shows "Pending" | The pod has not yet acknowledged a change. Wait up to 10 minutes and check its Wi-Fi connection.
 Charging allowed switch is unavailable | The pod is in manual mode or has a charge override, so a schedule has no effect.
