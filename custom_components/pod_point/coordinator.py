@@ -557,14 +557,14 @@ Updated Charges: %s\nCombined Charges: %s",
                     pod.charging_state = pod.charging_state.lower().replace("_", "-")
 
             if hasattr(self.api, "async_get_smart_charging_status"):
-                pod.smart_charging_status = await self.api.async_get_smart_charging_status(
-                    pod=pod
+                pod.smart_charging_status = (
+                    await self.api.async_get_smart_charging_status(pod=pod)
                 )
 
             if getattr(pod, "smart_charging_status", None) is not None:
                 if hasattr(self.api, "async_get_charger_charge_overrides"):
-                    pod.charge_override = await self.api.async_get_charger_charge_overrides(
-                        pod=pod
+                    pod.charge_override = (
+                        await self.api.async_get_charger_charge_overrides(pod=pod)
                     )
                 if hasattr(self.api, "async_get_manual_schedules"):
                     pod.manual_schedules = await self.api.async_get_manual_schedules(

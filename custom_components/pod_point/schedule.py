@@ -149,7 +149,11 @@ def _expand_windows(
             start_date = (week_base + timedelta(days=sched.start_day - 1)).date()
             start_dt = datetime.combine(start_date, start_t, tzinfo=tz)
 
-            end_day = sched.end_day if sched.end_day and 1 <= sched.end_day <= 7 else sched.start_day
+            end_day = (
+                sched.end_day
+                if sched.end_day and 1 <= sched.end_day <= 7
+                else sched.start_day
+            )
             day_diff = (end_day - sched.start_day) % 7
             end_date = start_date + timedelta(days=day_diff)
             end_dt = datetime.combine(end_date, end_t, tzinfo=tz)

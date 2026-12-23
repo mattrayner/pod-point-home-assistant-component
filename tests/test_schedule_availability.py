@@ -9,7 +9,9 @@ from podpointclient.schedule import Schedule, ScheduleStatus
 from custom_components.pod_point.schedule import compute_charging_availability
 
 
-def _make_daily_schedules(start: str, end: str, *, active: bool = True) -> list[Schedule]:
+def _make_daily_schedules(
+    start: str, end: str, *, active: bool = True
+) -> list[Schedule]:
     return [
         Schedule(
             uid=f"s-{day}",

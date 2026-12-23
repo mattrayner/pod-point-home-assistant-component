@@ -125,11 +125,11 @@ class PodPointChargingAvailableSensor(PodPointEntity, BinarySensorEntity):
         return {
             "source": info.source,
             "reason": info.reason,
-            "available_from": info.available_from.isoformat()
-            if info.available_from
-            else None,
-            "available_to": info.available_to.isoformat()
-            if info.available_to
-            else None,
+            "available_from": (
+                info.available_from.isoformat() if info.available_from else None
+            ),
+            "available_to": (
+                info.available_to.isoformat() if info.available_to else None
+            ),
             "schedules": info.schedules,
         }
