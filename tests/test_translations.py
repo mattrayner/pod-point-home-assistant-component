@@ -22,7 +22,12 @@ TRANSLATIONS = (
 LANGUAGE_TOOL_VERSION = "6.8"
 
 # Realistic stand-ins, so that sentences containing placeholders still parse
-PLACEHOLDERS = {"ppid": "PSL-123456", "error": "timeout", "count": "2"}
+PLACEHOLDERS = {
+    "ppid": "PSL-123456",
+    "error": "timeout",
+    "count": "2",
+    "reason": "timed out",
+}
 
 # Rules which do not suit this project
 DISABLED_RULES = {

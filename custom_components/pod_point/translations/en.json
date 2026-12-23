@@ -156,7 +156,7 @@
             "message": "There was a problem logging in to your Pod Point account."
         },
         "cannot_connect": {
-            "message": "Unable to connect to Pod Point."
+            "message": "Unable to connect to Pod Point ({reason})."
         },
         "unexpected_error": {
             "message": "Unexpected error from Pod Point ({error}). If this persists, please contact the developer."

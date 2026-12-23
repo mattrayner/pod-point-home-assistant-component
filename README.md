@@ -326,6 +326,63 @@ Previous ID | New ID
 
 The examples on this page use the new IDs, so change them if your install predates this.
 
+## Upgrading to 4.0.0
+
+Version 4.0.0 has breaking changes. Most affect chargers managed by Pod Home, which are the ones with a **Basic charging mode** control after upgrading. (These changes were first released for testing as 3.3.0-beta1.)
+
+### What has changed, and why
+
+Change | Who it affects | Why
+---|---|---
+The **Charging allowed** switch is replaced by the **Basic charging mode** selector | Pod Home chargers | These chargers have two modes, `Scheduled` and `Always on`, instead of a schedule which is switched on and off
+**Charge mode** can be `Scheduled` | Pod Home chargers with smart charging off and no override | They previously showed `Manual`, even when following a schedule
+`firmware.serial_number` and the `uid` of each of the `charge_schedules` are no longer attributes | Everyone | They identify your charger, and any Home Assistant user could read them
+Some entities have clearer names | Everyone | Existing installs keep their entity IDs. New installs get [different ones](#entity-names)
+
+### How to migrate
+
+1. Take a backup, update, and restart Home Assistant.
+2. If you have a **Basic charging mode** control, replace `switch.psl_xxxxxx_charging_allowed` in your dashboards, automations and scripts:
+
+    Before | After
+    ---|---
+    `switch.turn_on` | `select.select_option` with `option: always_on`
+    `switch.turn_off` | `select.select_option` with `option: scheduled`
+    Checking whether the switch is `on` | Check whether `binary_sensor.psl_xxxxxx_charging_available` is `on`
+
+    ```yaml
+    # Before
+    - action: switch.turn_off
+      target:
+        entity_id: switch.psl_xxxxxx_charging_allowed
+
+    # After
+    - action: select.select_option
+      target:
+        entity_id: select.psl_xxxxxx_basic_charging_mode
+      data:
+        option: scheduled
+    ```
+
+    The mode can only be changed while smart charging is off. Turning smart charging off, or stopping a boost, leaves the charger on `Scheduled`, so select `always_on` again afterwards if you use it.
+3. If anything checks for `Manual` in `sensor.psl_xxxxxx_charge_mode`, check whether it should also accept `Scheduled`.
+4. Update any templates which read the removed attributes. They have no replacement.
+5. Delete the old **Charging allowed** switch, which will be unavailable, from **Settings** > **Devices & services** > **Entities**.
+
+Other chargers keep the **Charging allowed** switch, so only steps 1 and 4 apply.
+
+### If your charger becomes unavailable
+
+In testing, every entity became unavailable once, for about two minutes after starting a boost. We do not know why, and it did not happen again. The integration retries every 5 minutes. To retry sooner, go to **Developer tools** > **Actions** and refresh one of your charger's entities:
+
+```yaml
+action: homeassistant.update_entity
+target:
+  entity_id: sensor.psl_xxxxxx_status
+```
+
+If it is still unavailable, wait a minute and try again. Commands sent while the charger is unavailable may not be applied, so check its mode once it is back. If this happens to you, please [open an issue](https://github.com/mattrayner/pod-point-home-assistant-component/issues) with your diagnostics file and the time it happened.
+
 ## Breaking change: personal data removed from attributes
 
 Personal data is no longer exposed as entity state attributes. Update any templates, automations or cards which read these.
@@ -398,7 +455,7 @@ automation:
 Symptom | What to do
 ---|---
 Sign in fails with a two-factor authentication message | See the notice at the top of this page.
-Entities are unavailable | Pod Point could not be reached, or left the pod out of its latest response. The integration retries by itself; check the Pod Point app and your logs.
+Entities are unavailable | Pod Point could not be reached, or left the pod out of its latest response. The integration retries every 5 minutes, or you can [refresh it yourself](#if-your-charger-becomes-unavailable). Check the Pod Point app and your logs.
 Cable connected is unavailable | The pod reports that it is not online. Check its Wi-Fi connection.
 A pod shows "Pending" | The pod has not yet acknowledged a change. Wait up to 10 minutes and check its Wi-Fi connection.
 Charging allowed switch is unavailable | The pod is in manual mode or has a charge override, so a schedule has no effect.

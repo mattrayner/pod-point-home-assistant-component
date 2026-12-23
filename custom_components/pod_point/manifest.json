@@ -570,5 +570,5 @@
   "requirements": [
     "podpointclient==2.1.1"
   ],
-  "version": "3.3.0-beta1"
+  "version": "4.0.0-beta1"
 }
