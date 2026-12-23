@@ -51,7 +51,7 @@ def auto_enable_custom_integrations(enable_custom_integrations):
 # pod_point does not use Bluetooth; overriding avoids upstream habluetooth
 # fixture incompatibilities in pytest-homeassistant-custom-component.
 @pytest.fixture(autouse=True)
-def mock_bluetooth():
+def mock_bluetooth_adapters():
     """Skip Bluetooth mocking for non-Bluetooth integration tests."""
     yield
 

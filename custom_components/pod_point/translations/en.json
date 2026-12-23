@@ -42,6 +42,7 @@
             "user": {
                 "data": {
                     "binary_sensor": "Cable status sensor enabled.",
+                    "select": "Basic charge mode selector enabled.",
                     "sensor": "Pod status, energy and cost sensors enabled.",
                     "switch": "Charging switch enabled.",
                     "http_debug": "Enable verbose HTTP logging.",
@@ -49,6 +50,7 @@
                 },
                 "data_description": {
                     "binary_sensor": "Create the cable and cloud connection binary sensors.",
+                    "select": "Create the basic charge mode selector.",
                     "sensor": "Create the sensors.",
                     "switch": "Create the charging switches.",
                     "update": "Create the firmware update entity.",
