@@ -48,6 +48,14 @@ def auto_enable_custom_integrations(enable_custom_integrations):
     yield
 
 
+# pod_point does not use Bluetooth; overriding avoids upstream habluetooth
+# fixture incompatibilities in pytest-homeassistant-custom-component.
+@pytest.fixture(autouse=True)
+def mock_bluetooth():
+    """Skip Bluetooth mocking for non-Bluetooth integration tests."""
+    yield
+
+
 # This fixture is used to prevent HomeAssistant from attempting to create and dismiss persistent
 # notifications. These calls would fail without this fixture since the persistent_notification
 # integration is never loaded during a test.
@@ -107,6 +115,15 @@ def bypass_get_data_fixture():
     ), patch(
         "podpointclient.client.PodPointClient.async_get_connectivity_status",
         return_value=connectivity_status,
+    ), patch(
+        "podpointclient.client.PodPointClient.async_get_smart_charging_status",
+        return_value=None,
+    ), patch(
+        "podpointclient.client.PodPointClient.async_get_charger_charge_overrides",
+        return_value=None,
+    ), patch(
+        "podpointclient.client.PodPointClient.async_get_manual_schedules",
+        return_value=[],
     ):
         yield
 

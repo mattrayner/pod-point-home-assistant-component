@@ -79,7 +79,7 @@ async def test_charge_mode_switch(hass, bypass_get_data):
         await hass.services.async_call(
             SWITCH,
             SERVICE_TURN_ON,
-            service_data={ATTR_ENTITY_ID: "switch.psl_123456_smart_charge_mode"},
+            service_data={ATTR_ENTITY_ID: "switch.psl_123456_smart_charging"},
             blocking=True,
         )
         assert smart_mode_func.called
@@ -93,7 +93,7 @@ async def test_charge_mode_switch(hass, bypass_get_data):
         await hass.services.async_call(
             SWITCH,
             SERVICE_TURN_OFF,
-            service_data={ATTR_ENTITY_ID: "switch.psl_123456_smart_charge_mode"},
+            service_data={ATTR_ENTITY_ID: "switch.psl_123456_smart_charging"},
             blocking=True,
         )
         assert manual_mode_func.called

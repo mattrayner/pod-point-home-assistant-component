@@ -150,7 +150,7 @@ class PodPointChargeModeSwitch(PodPointEntity, SwitchEntity):
     def is_on(self) -> bool:
         smart_status = getattr(self.pod, "smart_charging_status", None)
         if smart_status is not None:
-            return smart_status == "ACTIVE"
+            return bool(smart_status == "ACTIVE")
         return (
             self.pod.charge_mode == ChargeMode.SMART
             or self.pod.charge_mode == ChargeMode.OVERRIDE
