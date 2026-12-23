@@ -31,8 +31,65 @@ from .const import (
     NAME,
 )
 from .coordinator import PodPointConfigEntry, PodPointDataUpdateCoordinator
+from .schedule import (
+    SOURCE_SMART_CHARGING,
+    ChargingAvailability,
+    compute_charging_availability,
+)
 
 _LOGGER: logging.Logger = logging.getLogger(__package__)
+
+# The parts of a pod which are put on the state, where any user can read them and the
+# recorder stores them. Anything else, such as the home's location and the name and
+# description the owner gave the pod, is personal data or not known to be safe.
+POD_ATTRIBUTES = (
+    "id",
+    "ppid",
+    "payg",
+    "home",
+    "public",
+    "evZone",
+    "commissioned_at",
+    "created_at",
+    "last_contact_at",
+    "contactless_enabled",
+    "unit_id",
+    "timezone",
+    "model",
+    "price",
+    "statuses",
+    "unit_connectors",
+    "charge_schedules",
+    "total_kwh",
+    "total_charge_seconds",
+    "current_kwh",
+    "total_cost",
+    "firmware",
+    "charge_override",
+    "offering_energy",
+    "last_message_at",
+    "charging_state",
+    "connectivity_status",
+)
+
+
+def _pod_attributes(pod: Pod) -> Dict[str, Any]:
+    """Pick the attributes of a pod which are safe to put on the state."""
+    data = pod.dict
+    attrs = {key: data[key] for key in POD_ATTRIBUTES if key in data}
+
+    attrs["charge_schedules"] = [
+        {key: value for key, value in schedule.items() if key != "uid"}
+        for schedule in data["charge_schedules"]
+    ]
+    if data["firmware"] is not None:
+        attrs["firmware"] = {
+            key: value
+            for key, value in data["firmware"].items()
+            if key != "serial_number"
+        }
+
+    return attrs
 
 
 class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
@@ -53,6 +110,8 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
 
     def __update_attrs(self) -> None:
         pod: Pod = self.pod
+        # Kept so that everything an entity reports is from the same moment
+        self.availability: ChargingAvailability = compute_charging_availability(pod)
 
         attrs = {
             "attribution": ATTRIBUTION,
@@ -65,13 +124,7 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
             "charge_mode": pod.charge_mode,
         }
 
-        attrs.update(pod.dict)
-        # The home's location, and the name and description the owner gave the pod,
-        # are personal data, so they are never put on the state
-        del attrs["location"]
-        del attrs["address_id"]
-        del attrs["name"]
-        del attrs["description"]
+        attrs.update(_pod_attributes(pod))
 
         state = None
         for status in pod.statuses:
@@ -209,6 +262,11 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
         pod: Pod = self.coordinator.data[self.pod_id]
         schedules: List[Schedule] = pod.charge_schedules
         override: ChargeOverride | None = pod.charge_override
+
+        # Pod Home chargers have schedules of their own, which smart charging ignores
+        if pod.is_pod_home:
+            info = compute_charging_availability(pod)
+            return info.source == SOURCE_SMART_CHARGING or info.available is True
 
         # Are we in 'manual' mode?
         if pod.charge_mode == ChargeMode.MANUAL:

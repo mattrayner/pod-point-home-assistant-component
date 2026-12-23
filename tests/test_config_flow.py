@@ -26,6 +26,7 @@ from custom_components.pod_point.const import (
     CONF_REFRESH_TOKEN,
     DOMAIN,
     PLATFORMS,
+    SELECT,
     SENSOR,
     SWITCH,
     UPDATE,
@@ -186,6 +187,7 @@ async def test_options_flow(hass, bypass_get_data):
     assert entry.options == MappingProxyType(
         {
             BINARY_SENSOR: True,
+            SELECT: True,
             SENSOR: False,
             SWITCH: True,
             UPDATE: True,

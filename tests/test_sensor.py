@@ -79,7 +79,7 @@ async def test_sensor_creation(hass, bypass_get_data):
 
     _, sensors = await setup_sensors(hass)
 
-    assert 11 == len(sensors)
+    assert 14 == len(sensors)
 
 
 @pytest.mark.asyncio
@@ -87,7 +87,7 @@ async def test_status_pod_sensor(hass, bypass_get_data):
     """Tests for pod status sensor."""
     _, sensors = await setup_sensors(hass)
 
-    [status, _, _, _, _, _, _, _, _, _, _] = sensors
+    [status, _, _, _, _, _, _, _, _, _, _, _, _, _] = sensors
 
     assert SensorDeviceClass.ENUM == status.device_class
     assert "pod_point_12234_PSL-123456_status" == status.unique_id
@@ -136,7 +136,7 @@ async def test_total_energy_pod_sensor(hass, bypass_get_data):
     _, sensors = await setup_sensors(hass)
 
     total_energy: PodPointTotalEnergySensor
-    [_, _, total_energy, _, _, _, _, _, _, _, _] = sensors
+    [_, _, total_energy, _, _, _, _, _, _, _, _, _, _, _] = sensors
 
     total_energy.async_write_ha_state = Mock()
     total_energy._handle_coordinator_update()
@@ -176,7 +176,7 @@ async def test_current_energy_pod_sensor(hass, bypass_get_data):
     """Tests for pod current energy sensor."""
     _, sensors = await setup_sensors(hass)
 
-    [_, _, _, current_energy, _, _, _, _, _, _, _] = sensors
+    [_, _, _, current_energy, _, _, _, _, _, _, _, _, _, _] = sensors
 
     assert (
         "pod_point_12234_PSL-123456_status_total_energy_current_charge_energy"
@@ -198,7 +198,7 @@ async def test_total_charge_time_pod_sensor(hass, bypass_get_data):
     """Tests for pod total charge time sensor."""
     _, sensors = await setup_sensors(hass)
 
-    [_, charge_time, _, _, _, _, _, _, _, _, _] = sensors
+    [_, charge_time, _, _, _, _, _, _, _, _, _, _, _, _] = sensors
 
     assert "pod_point_12234_PSL-123456_charge_time" == charge_time.unique_id
 
@@ -258,7 +258,7 @@ async def test_total_cost_pod_sensor(hass, bypass_get_data):
     """Tests for pod total charge time sensor."""
     _, sensors = await setup_sensors(hass)
 
-    [_, _, _, _, _, _, total_cost, _, _, _, _] = sensors
+    [_, _, _, _, _, _, total_cost, _, _, _, _, _, _, _] = sensors
 
     assert "pod_point_12234_PSL-123456_total_cost" == total_cost.unique_id
 
@@ -317,7 +317,7 @@ async def test_last_charge_cost_pod_sensor(hass, bypass_get_data):
     """Tests for pod total charge time sensor."""
     _, sensors = await setup_sensors(hass)
 
-    [_, _, _, _, _, _, _, last_charge, _, _, _] = sensors
+    [_, _, _, _, _, _, _, last_charge, _, _, _, _, _, _] = sensors
 
     assert (
         "pod_point_12234_PSL-123456_last_complete_charge_cost" == last_charge.unique_id
@@ -359,7 +359,7 @@ async def test_balance_sensor(hass, bypass_get_data):
     """Tests for pod total charge time sensor."""
     _, sensors = await setup_sensors(hass)
 
-    [_, _, _, _, _, _, _, _, _, _, balance] = sensors
+    [_, _, _, _, _, _, _, _, _, _, _, _, _, balance] = sensors
 
     assert "1a756c9b-dfac-4c2a-ba13-9cdcc2399366" == balance.unique_id
 
@@ -385,7 +385,7 @@ async def test_charge_override_sensor(hass, bypass_get_data):
     _, sensors = await setup_sensors(hass)
 
     override: PodPointChargeOverrideEntity
-    [_, _, _, _, _, _, _, _, _, override, _] = sensors
+    [_, _, _, _, _, _, _, _, _, override, _, _, _, _] = sensors
 
     assert "pod_point_12234_PSL-123456_override_end_time" == override.unique_id
 
@@ -414,7 +414,7 @@ async def test_charge_mode_value_sensor(hass, bypass_get_data):
     """Tests for pod charge mode sensor."""
     _, sensors = await setup_sensors(hass)
 
-    [_, _, _, _, _, _, _, _, mode, _, _] = sensors
+    [_, _, _, _, _, _, _, _, mode, _, _, _, _, _] = sensors
 
     assert "pod_point_12234_PSL-123456_charge_mode" == mode.unique_id
 
@@ -430,7 +430,7 @@ async def test_signal_strength_sensor(hass, bypass_get_data):
     """Tests for pod signal strength sensor."""
     _, sensors = await setup_sensors(hass)
 
-    [_, _, _, _, signal_strength, _, _, _, _, _, _] = sensors
+    [_, _, _, _, signal_strength, _, _, _, _, _, _, _, _, _] = sensors
 
     assert "pod_point_12234_PSL-123456_signal_strength" == signal_strength.unique_id
 
@@ -452,7 +452,7 @@ async def test_last_message_sensor(hass, bypass_get_data):
     """Tests for pod total charge time sensor."""
     _, sensors = await setup_sensors(hass)
 
-    [_, _, _, _, _, last_message, _, _, _, _, _] = sensors
+    [_, _, _, _, _, last_message, _, _, _, _, _, _, _, _] = sensors
 
     assert "pod_point_12234_PSL-123456_last_message_at" == last_message.unique_id
 

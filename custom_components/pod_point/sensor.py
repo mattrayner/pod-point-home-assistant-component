@@ -73,6 +73,9 @@ async def async_setup_entry(
         pplcccs = PodPointLastCompleteChargeCostSensor(coordinator, entry, i)
         charge_mode = PodPointChargeModeEntity(coordinator, entry, i)
         charge_override = PodPointChargeOverrideEntity(coordinator, entry, i)
+        charge_schedule = PodPointChargeScheduleSensor(coordinator, entry, i)
+        available_from = PodPointChargingAvailableFromSensor(coordinator, entry, i)
+        available_to = PodPointChargingAvailableToSensor(coordinator, entry, i)
 
         sensors.append(pps)
         sensors.append(ppcts)
@@ -84,6 +87,9 @@ async def async_setup_entry(
         sensors.append(pplcccs)
         sensors.append(charge_mode)
         sensors.append(charge_override)
+        sensors.append(charge_schedule)
+        sensors.append(available_from)
+        sensors.append(available_to)
 
     # The balance belongs to the account, so there is only one however many pods
     if coordinator.data and coordinator.user and coordinator.user.account:
@@ -413,7 +419,12 @@ class PodPointChargeModeEntity(
 ):
     """pod_point charge mode sensor class."""
 
-    _attr_options = [ChargeMode.MANUAL, ChargeMode.SMART, ChargeMode.OVERRIDE]
+    _attr_options = [
+        ChargeMode.MANUAL,
+        ChargeMode.SMART,
+        ChargeMode.OVERRIDE,
+        ChargeMode.SCHEDULED,
+    ]
     _attr_has_entity_name = True
     _attr_translation_key = "charge_mode"
     _attr_device_class = SensorDeviceClass.ENUM
@@ -679,3 +690,80 @@ class PodPointAccountBalanceEntity(
             and self.user is not None
             and self.user.account is not None
         )
+
+
+class PodPointChargeScheduleSensor(PodPointEntity, SensorEntity):
+    """Summary of the pod's configured charging schedule."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "charge_schedule"
+
+    @property
+    def unique_id(self) -> str:
+        return f"{super().unique_id}_charge_schedule"
+
+    @property
+    def native_value(self) -> str:
+        return self.availability.schedule_summary
+
+    @property
+    def extra_state_attributes(self) -> Dict[str, Any]:
+        info = self.availability
+        return {
+            "source": info.source,
+            "schedules": info.schedules,
+        }
+
+    @property
+    def entity_picture(self) -> str | None:
+        return None
+
+
+class PodPointChargingAvailableFromSensor(PodPointEntity, SensorEntity):
+    """Timestamp when charging is (or next becomes) available."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "charging_available_from"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    @property
+    def unique_id(self) -> str:
+        return f"{super().unique_id}_charging_available_from"
+
+    @property
+    def native_value(self) -> datetime | None:
+        return self.availability.available_from
+
+    @property
+    def extra_state_attributes(self) -> Dict[str, Any]:
+        info = self.availability
+        return {"source": info.source, "reason": info.reason}
+
+    @property
+    def entity_picture(self) -> str | None:
+        return None
+
+
+class PodPointChargingAvailableToSensor(PodPointEntity, SensorEntity):
+    """Timestamp when the current or next charging window ends."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "charging_available_to"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    @property
+    def unique_id(self) -> str:
+        return f"{super().unique_id}_charging_available_to"
+
+    @property
+    def native_value(self) -> datetime | None:
+        return self.availability.available_to
+
+    @property
+    def extra_state_attributes(self) -> Dict[str, Any]:
+        info = self.availability
+        return {"source": info.source, "reason": info.reason}
+
+    @property
+    def entity_picture(self) -> str | None:
+        return None

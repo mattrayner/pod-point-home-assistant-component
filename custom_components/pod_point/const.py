@@ -14,10 +14,11 @@ ISSUE_URL = "https://github.com/mattrayner/pod-point-home-assistant-component/is
 
 # Platforms
 BINARY_SENSOR = "binary_sensor"
+SELECT = "select"
 SENSOR = "sensor"
 SWITCH = "switch"
 UPDATE = "update"
-PLATFORMS = [BINARY_SENSOR, SENSOR, SWITCH, UPDATE]
+PLATFORMS = [BINARY_SENSOR, SELECT, SENSOR, SWITCH, UPDATE]
 ENERGY = "energy"
 
 SERVICE_CHARGE_NOW = "charge_now"

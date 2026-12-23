@@ -1,15 +1,30 @@
 """Diagnostics support for Pod Point."""
 
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 from podpointclient.pod import Pod
+from podpointclient.schedule import Schedule
 
 from .const import CONF_EMAIL, CONF_PASSWORD, CONF_REFRESH_TOKEN
 from .coordinator import PodPointConfigEntry
 
 TO_REDACT = {CONF_EMAIL, CONF_PASSWORD, CONF_REFRESH_TOKEN}
+
+
+def _schedule_diagnostics(schedules: List[Schedule]) -> List[Dict[str, Any]]:
+    """Describe schedules without their identifiers."""
+    return [
+        {
+            "start_day": schedule.start_day,
+            "start_time": schedule.start_time,
+            "end_day": schedule.end_day,
+            "end_time": schedule.end_time,
+            "is_active": schedule.is_active,
+        }
+        for schedule in schedules
+    ]
 
 
 def _pod_diagnostics(pod: Pod) -> Dict[str, Any]:
@@ -30,16 +45,9 @@ def _pod_diagnostics(pod: Pod) -> Dict[str, Any]:
         "charging_state": pod.charging_state,
         "charge_mode": pod.charge_mode,
         "charge_override_ends_at": override.ends_at if override else None,
-        "charge_schedules": [
-            {
-                "start_day": schedule.start_day,
-                "start_time": schedule.start_time,
-                "end_day": schedule.end_day,
-                "end_time": schedule.end_time,
-                "is_active": schedule.is_active,
-            }
-            for schedule in pod.charge_schedules
-        ],
+        "smart_charging_status": pod.smart_charging_status,
+        "charge_schedules": _schedule_diagnostics(pod.charge_schedules),
+        "manual_schedules": _schedule_diagnostics(pod.manual_schedules),
         "last_message_at": pod.last_message_at,
         "charge_count": len(pod.charges),
     }

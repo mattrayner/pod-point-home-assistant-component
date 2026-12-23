@@ -35,18 +35,23 @@ Platform | Description
 `binary_sensor` | Shows if the pod is connected to a vehicle.
 `sensor` | Show info from Pod Point API.
 `sensor` (Total Energy) | Show a combined KWh value from all charges for a given pod.
-`sensor` (Current Charge Energy) | Show the KWh for the current charge session (or 0).
+`sensor` (Current session energy) | Show the KWh for the current charge session (or 0).
 `sensor` (*Total Cost) | Show the total cost of all ***completed* charges.
 `sensor` (Last ***Completed* Charge Cost) | Show the total cost of the last ***completed* charge.
-`sensor` (Completed charge time) | Show a combined 'charge time' value from all charges for a given pod.
+`sensor` (Total charging time) | Show a combined 'charge time' value from all charges for a given pod.
 `sensor` (Balance) | Shows the balance on your Pod Point account.
 `sensor` (Charge Mode) | Shows the charge mode your pod is currently in/
-`sensor` (***Charge Override End Time) | Shows the end time for any configured 'charge now' override.
+`sensor` (***Boost end time) | Shows the end time for any configured 'charge now' override.
+`sensor` (Charge schedule) | Summary of the pod's charging schedule, such as `Daily 00:30–04:30`, with each day in the `schedules` attribute.
+`sensor` (Charging available from) | When the current or next charging window starts.
+`sensor` (Charging available to) | When the current or next charging window ends.
+`binary_sensor` (Charging available) | Whether the pod will charge now, with a `reason`. Unknown when smart charging is on and has not yet decided.
 `sensor` (Signal Strength) | Shows WiFi signal strength of a given pod.
 `sensor` (Last message received) | When was a message last received from a given pod.
 `binary_sensor` (Cloud connection status) | Status of pods connection to the cloud.
-`switch` (****Allow Charging) | Enable/disable charging by enabling/disabling a schedule.
-`switch` (Smart Charge Mode) | Enable the switch for 'Smart' charge mode, disable it for 'Manual' charge mode.
+`switch` (****Charging allowed) | Enable/disable charging by enabling/disabling a schedule. Not available for Pod Home chargers.
+`switch` (Smart charging) | Turn smart charging on or off. When off, Pod Home chargers use the basic charging mode, and others use 'Manual' charge mode.
+`select` (Basic charging mode) | Pod Home chargers only. Follow the schedule (`Scheduled`) or charge at any time (`Always on`) while smart charging is off.
 `update` (Firmware Update) | Shows the current firmware version for your device and alerts if an update is available
 
 > ***Total cost is based on the energy provider and kWh cost set in Pod Point.**
@@ -55,7 +60,7 @@ Platform | Description
 
 > *****Charge override end time will be 'Unknown' if there is no charge override ('charge now') set. Or, the time when the charge override ends.**
 
-> ******When in either `Manual` or `Override` charge mode, the `Allow Charging` switch is inactive. This is because setting a schedule will not affect the charge in these modes.**
+> ******When in either `Manual` or `Override` charge mode, the `Charging allowed` switch is inactive. This is because setting a schedule will not affect the charge in these modes.**
 
 ## Actions
 
@@ -119,6 +124,8 @@ custom_components/pod_point/icons.json
 custom_components/pod_point/manifest.json
 custom_components/pod_point/migration.py
 custom_components/pod_point/quality_scale.yaml
+custom_components/pod_point/schedule.py
+custom_components/pod_point/select.py
 custom_components/pod_point/sensor.py
 custom_components/pod_point/services.py
 custom_components/pod_point/services.yaml
@@ -140,7 +147,17 @@ Once you have installed the component (restart Home Assistant first if you insta
 
 Pods are auto-discovered based on their DHCP host and client MAC address. Any device who's host starts with 'podpoint-*' whilst having a MAC address assigned to Espressif will trigger the auto-discovery feature.
 
-## Charging Allowed switch
+## Pod Home chargers
+
+Chargers managed by Pod Home are controlled differently:
+
+* **Smart charging** on: Pod Point decide when to charge, so there are no fixed times to show.
+* **Smart charging** off: the **Basic charging mode** applies. `Scheduled` follows the schedule set in the Pod Point app, and `Always on` ignores it without changing it. It cannot be changed while smart charging is on.
+* There is no **Charging allowed** switch, as the basic charging mode replaces it.
+
+The charging available sensors update as each window starts and ends, using the pod's time zone.
+
+## Charging allowed switch
 
 Turning the switch off enables a charging schedule on your pod, and turning it on disables that schedule. A schedule is the window during which charging **is** allowed.
 
@@ -179,12 +196,13 @@ mode | description
 smart | This is your pods 'default' option, charging will follow your schedule, along with other smart functionality including randomly offsetting start and end times to help prevent grid shock.
 override | Your pod is in 'smart' mode, but you have set an override (a time period where your pod will ignore the schedule and charge). This is designed to be used when you need to charge ourside your normal schedule, and dont want to modify the underlying schedule.
 manual | This mode means your pod is not set to a schedule, and does not follow the offsets for start and end times, when you plug it in, it will charge.
+scheduled | Pod Home chargers only. Smart charging is off, and your pod charges during its schedule.
 
 ## Energy sensors
 
 We populate two energy sensors for each pod connected to your account. These are for the *total* energy you have charged on a given pod and the *current* energy if you are connected and have a charge session ongoing.
 
-If you want to add Pod Point stats to the built in energy dashboard, you should add the `Current Charge Energy` sensor as a device. This sensor reports when the value is reset and should allow you to track the energy usage of your pod.
+If you want to add Pod Point stats to the built in energy dashboard, you should add the `Current session energy` sensor as a device. This sensor reports when the value is reset and should allow you to track the energy usage of your pod.
 
 > *Note:* The Pod Point APIs perform some rounding on the kWh values returned meaning they may be sightly lower than the true energy consumed. We are unable to address this within the component.
 
@@ -233,15 +251,15 @@ entities:
     name: Pod Status
   - entity: sensor.psl_xxxxxx_charge_mode
     name: Charge Mode
-  - entity: sensor.psl_xxxxxx_charge_override_end_time
+  - entity: sensor.psl_xxxxxx_boost_end_time
     name: Charge Override Time Ends
-  - entity: binary_sensor.psl_xxxxxx_cable_status
+  - entity: binary_sensor.psl_xxxxxx_cable_connected
     name: Cable Status
   - entity: switch.psl_xxxxxx_charging_allowed
     name: Charging Allowed
-  - entity: switch.psl_xxxxxx_smart_charge_mode
-    name: Smart Charge Mode
-  - entity: sensor.psl_xxxxxx_current_energy
+  - entity: switch.psl_xxxxxx_smart_charging
+    name: Smart charging
+  - entity: sensor.psl_xxxxxx_current_session_energy
     name: Current Energy
   - entity: sensor.psl_xxxxxx_total_energy
     name: Total Energy
@@ -265,7 +283,7 @@ state_color: true
 #### Long format charge time
 ```yaml
 type: entity
-entity: sensor.psl_xxxxxx_completed_charge_time
+entity: sensor.psl_xxxxxx_total_charging_time
 attribute: long
 name: Completed Charge Time (long)
 ```
@@ -273,7 +291,7 @@ name: Completed Charge Time (long)
 #### Standard format charge time
 ```yaml
 type: entity
-entity: sensor.psl_xxxxxx_completed_charge_time
+entity: sensor.psl_xxxxxx_total_charging_time
 name: Completed Charge Time
 attribute: formatted
 ```
@@ -294,6 +312,20 @@ Option | Default | Description
 Cable status / sensors / charging switches / firmware sensor | On | Turn each group of entities on or off.
 Enable verbose HTTP logging | Off | Writes Pod Point responses to the debug log. **These include personal details such as your name, address and location**, so remove them before sharing a log.
 
+## Entity names
+
+Some entities have clearer names. **Existing installs keep their entity IDs**, but new installs, or pods which are deleted and added again, get IDs based on the new name:
+
+Previous ID | New ID
+---|---
+`binary_sensor.psl_xxxxxx_cable_status` | `binary_sensor.psl_xxxxxx_cable_connected`
+`sensor.psl_xxxxxx_completed_charge_time` | `sensor.psl_xxxxxx_total_charging_time`
+`sensor.psl_xxxxxx_current_energy` | `sensor.psl_xxxxxx_current_session_energy`
+`sensor.psl_xxxxxx_charge_override_end_time` | `sensor.psl_xxxxxx_boost_end_time`
+`switch.psl_xxxxxx_smart_charge_mode` | `switch.psl_xxxxxx_smart_charging`
+
+The examples on this page use the new IDs, so change them if your install predates this.
+
 ## Breaking change: personal data removed from attributes
 
 Personal data is no longer exposed as entity state attributes. Update any templates, automations or cards which read these.
@@ -301,7 +333,7 @@ Personal data is no longer exposed as entity state attributes. Update any templa
 Entities | Removed attributes
 ---|---
 Pod Point Balance | `uuid`, `id`, `email`, `first_name`, `last_name`, `account.user_id`, `account.uid`, `account.billing_address`, `account.phone`, `account.mobile`, `vehicle`, `unit`
-Pod entities (status, energy, binary sensors, switches and others which carried the pod's details) | `location` (latitude and longitude), `address_id`, `name`, `description`
+Pod entities (status, energy, binary sensors, switches and others which carried the pod's details) | `location` (latitude and longitude), `address_id`, `name`, `description`, `firmware.serial_number`, and the `uid` of each of the `charge_schedules`
 
 Entity IDs and unique IDs are unchanged. Attributes already saved in your recorder history are not deleted by this change.
 
@@ -367,9 +399,9 @@ Symptom | What to do
 ---|---
 Sign in fails with a two-factor authentication message | See the notice at the top of this page.
 Entities are unavailable | Pod Point could not be reached, or left the pod out of its latest response. The integration retries by itself; check the Pod Point app and your logs.
-Cable Status is unavailable | The pod reports that it is not online. Check its Wi-Fi connection.
+Cable connected is unavailable | The pod reports that it is not online. Check its Wi-Fi connection.
 A pod shows "Pending" | The pod has not yet acknowledged a change. Wait up to 10 minutes and check its Wi-Fi connection.
-Charging Allowed switch is unavailable | The pod is in manual mode or has a charge override, so a schedule has no effect.
+Charging allowed switch is unavailable | The pod is in manual mode or has a charge override, so a schedule has no effect.
 A removed pod still has a device | It is removed automatically once it has been missing from three updates in a row (restarting Home Assistant starts the count again). You can also delete it from the device page. If it was the only pod on the account, neither happens until you restart Home Assistant, after which you can delete the device.
 
 When opening an issue, attach the diagnostics file (integration menu, **Download diagnostics**). Your email, password and token are redacted, and location and serial numbers are left out. It also counts the charges fetched, those marked as home, and the home charges which match none of your pods.

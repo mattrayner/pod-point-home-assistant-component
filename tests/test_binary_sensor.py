@@ -56,7 +56,7 @@ async def test_sensor_creation(hass, bypass_get_data):
 
     _, sensors = await setup_sensors(hass)
 
-    assert 2 == len(sensors)
+    assert 3 == len(sensors)
 
 
 @pytest.mark.asyncio
@@ -64,7 +64,7 @@ async def test_cloud_connection_sensor(hass, bypass_get_data):
     """Tests for pod status sensor."""
     _, sensors = await setup_sensors(hass)
 
-    [_, status] = sensors
+    [_, status, _] = sensors
 
     assert BinarySensorDeviceClass.CONNECTIVITY == status.device_class
     assert EntityCategory.DIAGNOSTIC == status.entity_category
@@ -87,7 +87,7 @@ async def test_cable_connection_sensor(hass, bypass_get_data):
     """Tests for pod status sensor."""
     _, sensors = await setup_sensors(hass)
 
-    [status, _] = sensors
+    [status, _, _] = sensors
 
     assert BinarySensorDeviceClass.PLUG == status.device_class
     assert "pod_point_12234_PSL-123456_cable_status" == status.unique_id
@@ -124,7 +124,7 @@ async def test_cable_connection_sensor(hass, bypass_get_data):
 async def test_cable_connection_sensor_availability(hass, bypass_get_data):
     """The cable sensor is unavailable only while the pod reports it is not online"""
     _, sensors = await setup_sensors(hass)
-    [status, _] = sensors
+    [status, _, _] = sensors
     status.coordinator.last_update_success = True
 
     status.pod.connectivity_status = ConnectivityStatus(

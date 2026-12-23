@@ -35,15 +35,20 @@ Platform | Description
 `binary_sensor` | Shows if the pod is connected to a vehicle.
 `sensor` | Show info from Pod Point API.
 `sensor` (Total Energy) | Show a combined KWh value from all charges for a given pod.
-`sensor` (Current Charge Energy) | Show the KWh for the current charge session (or 0).
+`sensor` (Current session energy) | Show the KWh for the current charge session (or 0).
 `sensor` (*Total Cost) | Show the total cost of all ***completed* charges.
 `sensor` (Last ***Completed* Charge Cost) | Show the total cost of the last ***completed* charge.
-`sensor` (Completed charge time) | Show a combined 'charge time' value from all charges for a given pod.
+`sensor` (Total charging time) | Show a combined 'charge time' value from all charges for a given pod.
 `sensor` (Balance) | Shows the balance on your Pod Point account.
 `sensor` (Charge Mode) | Shows the charge mode your pod is currently in/
-`sensor` (***Charge Override End Time) | Shows the end time for any configured 'charge now' override.
-`switch` (****Allow Charging) | Enable/disable charging by enabling/disabling a schedule.
-`switch` (Smart Charge Mode) | Enable the switch for 'Smart' charge mode, disable it for 'Manual' charge mode.
+`sensor` (***Boost end time) | Shows the end time for any configured 'charge now' override.
+`sensor` (Charge schedule) | Summary of the pod's charging schedule, such as `Daily 00:30–04:30`, with each day in the `schedules` attribute.
+`sensor` (Charging available from) | When the current or next charging window starts.
+`sensor` (Charging available to) | When the current or next charging window ends.
+`binary_sensor` (Charging available) | Whether the pod will charge now, with a `reason`. Unknown when smart charging is on and has not yet decided.
+`switch` (****Charging allowed) | Enable/disable charging by enabling/disabling a schedule. Not available for Pod Home chargers.
+`switch` (Smart charging) | Turn smart charging on or off. When off, Pod Home chargers use the basic charging mode, and others use 'Manual' charge mode.
+`select` (Basic charging mode) | Pod Home chargers only. Follow the schedule (`Scheduled`) or charge at any time (`Always on`) while smart charging is off.
 `update` (Firmware Update) | Shows the current firmware version for your device and alerts if an update is available
 
 > ***Total cost is based on the energy provider and kWh cost set in Pod Point.**
@@ -52,7 +57,7 @@ Platform | Description
 
 > *****Charge override end time will be 'Unknown' if there is no charge override ('charge now') set. Or, the time when the charge override ends.**
 
-> ******When in either `Manual` or `Override` charge mode, the `Allow Charging` switch is inactive. This is because setting a schedule will not affect the charge in these modes.**
+> ******When in either `Manual` or `Override` charge mode, the `Charging allowed` switch is inactive. This is because setting a schedule will not affect the charge in these modes.**
 
 Action | Field | Description
 ---|---|---
@@ -114,7 +119,7 @@ connected-waiting-for-schedule | Your vehicle is connected to the pod but chargi
 
 We populate two energy sensors for each pod connected to your account. These are for the *total* energy you have charged on a given pod and the *current* energy if you are connected and have a charge session ongoing.
 
-If you want to add Pod Point stats to the built in energy dashboard, you should add the `Current Charge Energy` sensor as a device. This sensor reports when the value is reset and should allow you to track the energy usage of your pod.
+If you want to add Pod Point stats to the built in energy dashboard, you should add the `Current session energy` sensor as a device. This sensor reports when the value is reset and should allow you to track the energy usage of your pod.
 
 > *Note:* The Pod Point APIs perform some rounding on the kWh values returned meaning they may be sightly lower than the true energy consumed. We are unable to address this within the component.
 
@@ -162,15 +167,15 @@ entities:
     name: Pod Status
   - entity: sensor.psl_xxxxxx_charge_mode
     name: Charge Mode
-  - entity: sensor.psl_xxxxxx_charge_override_end_time
+  - entity: sensor.psl_xxxxxx_boost_end_time
     name: Charge Override Time Ends
-  - entity: binary_sensor.psl_xxxxxx_cable_status
+  - entity: binary_sensor.psl_xxxxxx_cable_connected
     name: Cable Status
   - entity: switch.psl_xxxxxx_charging_allowed
     name: Charging Allowed
-  - entity: switch.psl_xxxxxx_smart_charge_mode
-    name: Smart Charge Mode
-  - entity: sensor.psl_xxxxxx_current_energy
+  - entity: switch.psl_xxxxxx_smart_charging
+    name: Smart charging
+  - entity: sensor.psl_xxxxxx_current_session_energy
     name: Current Energy
   - entity: sensor.psl_xxxxxx_total_energy
     name: Total Energy
@@ -194,7 +199,7 @@ state_color: true
 #### Long format charge time
 ```yaml
 type: entity
-entity: sensor.psl_xxxxxx_completed_charge_time
+entity: sensor.psl_xxxxxx_total_charging_time
 attribute: long
 name: Completed Charge Time (long)
 ```
@@ -202,7 +207,7 @@ name: Completed Charge Time (long)
 #### Standard format charge time
 ```yaml
 type: entity
-entity: sensor.psl_xxxxxx_completed_charge_time
+entity: sensor.psl_xxxxxx_total_charging_time
 name: Completed Charge Time
 attribute: formatted
 ```

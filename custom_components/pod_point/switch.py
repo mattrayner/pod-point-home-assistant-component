@@ -34,12 +34,10 @@ async def async_setup_entry(
 
     switches: list[SwitchEntity] = []
 
-    for i in range(len(coordinator.data)):
-        charging_allowed_switch = PodPointChargingAllowedSwitch(coordinator, entry, i)
-        charge_mode_switch = PodPointChargeModeSwitch(coordinator, entry, i)
-
-        switches.append(charging_allowed_switch)
-        switches.append(charge_mode_switch)
+    for i, pod in enumerate(coordinator.data):
+        if not pod.is_pod_home:
+            switches.append(PodPointChargingAllowedSwitch(coordinator, entry, i))
+        switches.append(PodPointChargeModeSwitch(coordinator, entry, i))
     async_add_devices(switches)
 
 
@@ -149,7 +147,12 @@ class PodPointChargeModeSwitch(PodPointEntity, SwitchEntity):
         return f"{super().unique_id}_smart_charge_mode"
 
     @property
-    def is_on(self) -> bool:
+    def is_on(self) -> bool | None:
+        if self.pod.is_pod_home:
+            # Unknown if Pod Point send a status we do not recognise
+            return {"ACTIVE": True, "INACTIVE": False}.get(
+                self.pod.smart_charging_status or ""
+            )
         return (
             self.pod.charge_mode == ChargeMode.SMART
             or self.pod.charge_mode == ChargeMode.OVERRIDE
