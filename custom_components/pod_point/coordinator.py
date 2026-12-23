@@ -21,6 +21,7 @@ from podpointclient.client import PodPointClient
 from podpointclient.errors import (
     APIError,
     ApiConnectionError,
+    ApiServerError,
     AuthError,
     ChargeOverrideValidationError,
     SessionError,
@@ -41,6 +42,24 @@ UpdateFailedUnreachable: type[UpdateFailed] = getattr(
 )
 # Repair issues can belong to a config entry from Home Assistant 2026.11
 ISSUES_HAVE_CONFIG_ENTRY = (MAJOR_VERSION, MINOR_VERSION) >= (2026, 11)
+
+
+def failure_reason(exception: Exception) -> str:
+    """Say why Pod Point could not be used, for the log and error messages.
+
+    Never uses the exception's text, which can hold URLs and response bodies.
+    """
+    status = getattr(exception, "status", None)
+    if isinstance(exception, ApiServerError):
+        return f"server error {status}"
+    # The client reports a timeout as a connection error, told apart by its text
+    if isinstance(exception, TimeoutError) or (
+        isinstance(exception, ApiConnectionError) and "Timeout error" in str(exception)
+    ):
+        return "timed out"
+    if isinstance(exception, (ApiConnectionError, aiohttp.ClientError)):
+        return "connection failed"
+    return f"unexpected reply, status {status}"
 
 
 class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
@@ -248,7 +267,9 @@ Updated Charges: %s\nCombined Charges: %s",
             self.online = False
 
             raise UpdateFailedUnreachable(
-                translation_domain=DOMAIN, translation_key="cannot_connect"
+                translation_domain=DOMAIN,
+                translation_key="cannot_connect",
+                translation_placeholders={"reason": failure_reason(exception)},
             ) from exception
 
         # APIError is a response which is not JSON or is malformed. Auth errors are
@@ -257,7 +278,9 @@ Updated Charges: %s\nCombined Charges: %s",
             self.online = False
 
             raise UpdateFailed(
-                translation_domain=DOMAIN, translation_key="cannot_connect"
+                translation_domain=DOMAIN,
+                translation_key="cannot_connect",
+                translation_placeholders={"reason": failure_reason(exception)},
             ) from exception
 
         except Exception as exception:
@@ -316,7 +339,9 @@ Updated Charges: %s\nCombined Charges: %s",
             ) from exception
         except (ApiConnectionError, aiohttp.ClientError, TimeoutError) as exception:
             raise HomeAssistantError(
-                translation_domain=DOMAIN, translation_key="cannot_connect"
+                translation_domain=DOMAIN,
+                translation_key="cannot_connect",
+                translation_placeholders={"reason": failure_reason(exception)},
             ) from exception
         except APIError as exception:
             # An error with a success status is an unreadable reply, not a rejection
@@ -336,6 +361,9 @@ Updated Charges: %s\nCombined Charges: %s",
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="cannot_connect" if unreadable else "command_rejected",
+                translation_placeholders=(
+                    {"reason": failure_reason(exception)} if unreadable else None
+                ),
             ) from exception
         except ChargeOverrideValidationError as exception:
             raise HomeAssistantError(
