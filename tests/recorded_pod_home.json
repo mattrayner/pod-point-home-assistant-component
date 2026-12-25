@@ -1,0 +1,1207 @@
+{
+ "sign_in": {
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+   "kind": "identitytoolkit#VerifyPasswordResponse",
+   "localId": "00000000-0000-4000-8000-000000000001",
+   "email": "jane@example.com",
+   "displayName": "",
+   "idToken": "token-7",
+   "registered": true,
+   "refreshToken": "token-12",
+   "expiresIn": "3600"
+  }
+ },
+ "session": {
+  "status": 201,
+  "content_type": "application/json",
+  "body": {
+   "sessions": {
+    "id": "text",
+    "user_id": 1234,
+    "device_id": null,
+    "device_type": null,
+    "created_at": "2026-01-02T03:04:05+00:00"
+   }
+  }
+ },
+ "refresh": {
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+   "access_token": "token-12",
+   "expires_in": "3600",
+   "token_type": "Bearer",
+   "refresh_token": "token-13",
+   "id_token": "token-8",
+   "user_id": 1234,
+   "project_id": "text"
+  }
+ },
+ "pods": {
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+   "pods": [
+    {
+     "id": 12234,
+     "name": null,
+     "ppid": "PSL-123456",
+     "payg": false,
+     "home": true,
+     "public": false,
+     "evZone": false,
+     "location": {
+      "lat": 12.0,
+      "lng": 12.0
+     },
+     "address_id": 12,
+     "description": "",
+     "commissioned_at": "2026-01-02T03:04:05+00:00",
+     "created_at": "2026-01-02T03:04:05+00:00",
+     "last_contact_at": "2026-01-02T03:04:05+00:00",
+     "contactless_enabled": false,
+     "unit_id": 198765,
+     "timezone": "UTC",
+     "model": {
+      "id": 1,
+      "name": "S7-UC-03-ACA",
+      "vendor": "Pod Point",
+      "supports_payg": false,
+      "supports_ocpp": false,
+      "supports_contactless": false,
+      "image_url": null
+     },
+     "price": null,
+     "statuses": [
+      {
+       "id": 1,
+       "name": "Available",
+       "key_name": "available",
+       "label": "Available",
+       "door": "A",
+       "door_id": 1
+      }
+     ],
+     "unit_connectors": [
+      {
+       "connector": {
+        "id": 1,
+        "door": "A",
+        "door_id": 1,
+        "power": 7,
+        "current": 32,
+        "voltage": 230,
+        "charge_method": "Single Phase AC",
+        "has_cable": false,
+        "socket": {
+         "type": "IEC 62196-2 Type 2",
+         "description": "Type 2 socket",
+         "ocpp_name": "sType2",
+         "ocpp_code": 3
+        }
+       }
+      }
+     ],
+     "charge_schedules": [
+      {
+       "uid": "00000000-0000-4000-8000-000000000002",
+       "start_day": 1,
+       "start_time": "00:00:00",
+       "end_day": 1,
+       "end_time": "00:00:01",
+       "status": {
+        "is_active": false
+       }
+      },
+      {
+       "uid": "00000000-0000-4000-8000-000000000003",
+       "start_day": 2,
+       "start_time": "00:00:00",
+       "end_day": 2,
+       "end_time": "00:00:01",
+       "status": {
+        "is_active": false
+       }
+      },
+      {
+       "uid": "00000000-0000-4000-8000-000000000004",
+       "start_day": 3,
+       "start_time": "00:00:00",
+       "end_day": 3,
+       "end_time": "00:00:01",
+       "status": {
+        "is_active": false
+       }
+      },
+      {
+       "uid": "00000000-0000-4000-8000-000000000005",
+       "start_day": 4,
+       "start_time": "00:00:00",
+       "end_day": 4,
+       "end_time": "00:00:01",
+       "status": {
+        "is_active": false
+       }
+      },
+      {
+       "uid": "00000000-0000-4000-8000-000000000006",
+       "start_day": 5,
+       "start_time": "00:00:00",
+       "end_day": 5,
+       "end_time": "00:00:01",
+       "status": {
+        "is_active": false
+       }
+      },
+      {
+       "uid": "00000000-0000-4000-8000-000000000007",
+       "start_day": 6,
+       "start_time": "00:00:00",
+       "end_day": 6,
+       "end_time": "00:00:01",
+       "status": {
+        "is_active": false
+       }
+      },
+      {
+       "uid": "00000000-0000-4000-8000-000000000008",
+       "start_day": 7,
+       "start_time": "00:00:00",
+       "end_day": 7,
+       "end_time": "00:00:01",
+       "status": {
+        "is_active": false
+       }
+      }
+     ],
+     "charge_override": null
+    }
+   ],
+   "meta": {
+    "pagination": {
+     "current_page": 1,
+     "per_page": 5,
+     "page_count": 1,
+     "item_count": 1
+    }
+   }
+  }
+ },
+ "user": {
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+   "users": {
+    "id": 1234,
+    "email": "jane@example.com",
+    "first_name": "text",
+    "last_name": "text",
+    "role": "user",
+    "hasHomeCharge": 1,
+    "locale": "en",
+    "preferences": [
+     {
+      "unitOfDistance": "mi"
+     }
+    ],
+    "account": {
+     "user_id": 1234,
+     "uid": "00000000-0000-4000-8000-000000000009",
+     "balance": 12,
+     "currency": "GBP",
+     "billing_address": {
+      "business_name": "",
+      "address1": "",
+      "address2": "",
+      "town": "",
+      "postcode": "",
+      "country": ""
+     },
+     "phone": "",
+     "mobile": null
+    },
+    "vehicle": {
+     "id": 1,
+     "uuid": "text",
+     "name": "text",
+     "capacity": 12,
+     "batteryCapacity": 12.0,
+     "startYear": null,
+     "endYear": null,
+     "image": {
+      "@1x": "https://example.com/image.png",
+      "@2x": "https://example.com/image.png",
+      "@3x": "https://example.com/image.png"
+     },
+     "make": {
+      "id": 1,
+      "name": "text",
+      "logo": {
+       "@1x": "https://example.com/image.png",
+       "@2x": "https://example.com/image.png",
+       "@3x": "https://example.com/image.png"
+      }
+     }
+    },
+    "unit": {
+     "id": 198765,
+     "ppid": "PSL-123456",
+     "name": null,
+     "architecture": "soloArch3",
+     "pod": {
+      "id": 198765,
+      "name": null,
+      "ppid": "PSL-123456",
+      "payg": false,
+      "home": true,
+      "public": false,
+      "evZone": false,
+      "location": {
+       "lat": 12.0,
+       "lng": 12.0
+      },
+      "address_id": 12,
+      "description": "",
+      "commissioned_at": "2026-01-02T03:04:05+00:00",
+      "created_at": "2026-01-02T03:04:05+00:00",
+      "last_contact_at": "2026-01-02T03:04:05+00:00",
+      "contactless_enabled": false,
+      "unit_id": 198765,
+      "timezone": "UTC",
+      "model": {
+       "id": 1,
+       "name": "S7-UC-03-ACA",
+       "vendor": "Pod Point",
+       "supports_payg": false,
+       "supports_ocpp": false,
+       "supports_contactless": false,
+       "image_url": null
+      },
+      "statuses": [
+       {
+        "id": 1,
+        "name": "Available",
+        "key_name": "available",
+        "label": "Available",
+        "door": "A",
+        "door_id": 1
+       }
+      ],
+      "unit_connectors": [
+       {
+        "connector": {
+         "id": 1,
+         "door": "A",
+         "door_id": 1,
+         "power": 7,
+         "current": 32,
+         "voltage": 230,
+         "charge_method": "Single Phase AC",
+         "has_cable": false,
+         "socket": {
+          "type": "IEC 62196-2 Type 2",
+          "description": "Type 2 socket",
+          "ocpp_name": "sType2",
+          "ocpp_code": 3
+         }
+        }
+       }
+      ],
+      "charge_schedules": [
+       {
+        "uid": "00000000-0000-4000-8000-000000000010",
+        "start_day": 1,
+        "start_time": "00:00:00",
+        "end_day": 1,
+        "end_time": "00:00:01",
+        "status": {
+         "is_active": false
+        }
+       },
+       {
+        "uid": "00000000-0000-4000-8000-000000000011",
+        "start_day": 2,
+        "start_time": "00:00:00",
+        "end_day": 2,
+        "end_time": "00:00:01",
+        "status": {
+         "is_active": false
+        }
+       },
+       {
+        "uid": "00000000-0000-4000-8000-000000000012",
+        "start_day": 3,
+        "start_time": "00:00:00",
+        "end_day": 3,
+        "end_time": "00:00:01",
+        "status": {
+         "is_active": false
+        }
+       },
+       {
+        "uid": "00000000-0000-4000-8000-000000000013",
+        "start_day": 4,
+        "start_time": "00:00:00",
+        "end_day": 4,
+        "end_time": "00:00:01",
+        "status": {
+         "is_active": false
+        }
+       },
+       {
+        "uid": "00000000-0000-4000-8000-000000000014",
+        "start_day": 5,
+        "start_time": "00:00:00",
+        "end_day": 5,
+        "end_time": "00:00:01",
+        "status": {
+         "is_active": false
+        }
+       },
+       {
+        "uid": "00000000-0000-4000-8000-000000000015",
+        "start_day": 6,
+        "start_time": "00:00:00",
+        "end_day": 6,
+        "end_time": "00:00:01",
+        "status": {
+         "is_active": false
+        }
+       },
+       {
+        "uid": "00000000-0000-4000-8000-000000000016",
+        "start_day": 7,
+        "start_time": "00:00:00",
+        "end_day": 7,
+        "end_time": "00:00:01",
+        "status": {
+         "is_active": false
+        }
+       }
+      ],
+      "charge_override": {
+       "ppid": "PSL-123456",
+       "requested_at": "2026-01-02T03:04:05.000Z",
+       "received_at": "2026-01-02T03:04:05.787Z",
+       "ends_at": null
+      },
+      "address": {
+       "tariff": {
+        "id": 1,
+        "currency": "GBP",
+        "energy_supplier_id": 12,
+        "userId": 1234,
+        "tiers": [
+         {
+          "id": 1,
+          "tariffId": 12,
+          "beginDay": 1,
+          "beginTime": "00:00:00",
+          "endDay": 7,
+          "endTime": "00:00:00",
+          "rate": 12.0
+         }
+        ]
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "firmware": {
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+   "data": [
+    {
+     "serialNumber": "text",
+     "versionInfo": {
+      "architecture": "arch3",
+      "details": {
+       "dspVersion": "text",
+       "wifiVersion": "text"
+      },
+      "manifestId": "text"
+     },
+     "updateStatus": {
+      "isUpdateAvailable": false
+     }
+    }
+   ]
+  }
+ },
+ "connectivity always on": {
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+   "ppid": "PSL-123456",
+   "evses": [
+    {
+     "id": 1,
+     "connectivityState": {
+      "protocol": "POW",
+      "connectivityStatus": "ONLINE",
+      "signalStrength": -47,
+      "lastMessageAt": "2026-01-02T03:04:05Z",
+      "connectionStartedAt": "2026-01-02T03:04:05.917Z",
+      "connectionQuality": 5
+     },
+     "connectors": [
+      {
+       "id": 1,
+       "door": "A",
+       "chargingState": "IDLE"
+      }
+     ],
+     "architecture": "arch3",
+     "energyOfferStatus": {
+      "isOfferingEnergy": true,
+      "reason": "CHARGE_NOW",
+      "until": null,
+      "randomDelay": null,
+      "doNotCache": false
+     }
+    }
+   ],
+   "connectedComponents": [
+    "text"
+   ]
+  }
+ },
+ "connectivity scheduled": {
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+   "ppid": "PSL-123456",
+   "evses": [
+    {
+     "id": 1,
+     "connectivityState": {
+      "protocol": "POW",
+      "connectivityStatus": "ONLINE",
+      "signalStrength": -48,
+      "lastMessageAt": "2026-01-02T03:04:05Z",
+      "connectionStartedAt": "2026-01-02T03:04:05.917Z",
+      "connectionQuality": 5
+     },
+     "connectors": [
+      {
+       "id": 1,
+       "door": "A",
+       "chargingState": "IDLE"
+      }
+     ],
+     "architecture": "arch3",
+     "energyOfferStatus": {
+      "isOfferingEnergy": true,
+      "reason": "CHARGE_SCHEDULE",
+      "until": null,
+      "randomDelay": null,
+      "doNotCache": false
+     }
+    }
+   ],
+   "connectedComponents": [
+    "text"
+   ]
+  }
+ },
+ "connectivity smart on": {
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+   "ppid": "PSL-123456",
+   "evses": [
+    {
+     "id": 1,
+     "connectivityState": {
+      "protocol": "POW",
+      "connectivityStatus": "ONLINE",
+      "signalStrength": -48,
+      "lastMessageAt": "2026-01-02T03:04:05Z",
+      "connectionStartedAt": "2026-01-02T03:04:05.917Z",
+      "connectionQuality": 5
+     },
+     "connectors": [
+      {
+       "id": 1,
+       "door": "A",
+       "chargingState": "IDLE"
+      }
+     ],
+     "architecture": "arch3",
+     "energyOfferStatus": {
+      "isOfferingEnergy": true,
+      "reason": "CHARGE_SCHEDULE",
+      "until": null,
+      "randomDelay": null,
+      "doNotCache": false
+     }
+    }
+   ],
+   "connectedComponents": [
+    "text"
+   ]
+  }
+ },
+ "connectivity boost": {
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+   "ppid": "PSL-123456",
+   "evses": [
+    {
+     "id": 1,
+     "connectivityState": {
+      "protocol": "POW",
+      "connectivityStatus": "ONLINE",
+      "signalStrength": -48,
+      "lastMessageAt": "2026-01-02T03:04:05Z",
+      "connectionStartedAt": "2026-01-02T03:04:05.917Z",
+      "connectionQuality": 5
+     },
+     "connectors": [
+      {
+       "id": 1,
+       "door": "A",
+       "chargingState": "IDLE"
+      }
+     ],
+     "architecture": "arch3",
+     "energyOfferStatus": {
+      "isOfferingEnergy": true,
+      "reason": "CHARGE_NOW",
+      "until": "2026-12-26T00:00:00.000Z",
+      "randomDelay": null,
+      "doNotCache": false
+     }
+    }
+   ],
+   "connectedComponents": [
+    "text"
+   ]
+  }
+ },
+ "smart ACTIVE": {
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+   "id": "00000000-0000-4000-8000-000000000017",
+   "ppid": "PSL-123456",
+   "status": "ACTIVE",
+   "statusEffectiveFrom": "2026-01-02T03:04:05.069Z",
+   "preferences": null,
+   "createdAt": "2026-01-02T03:04:05.793Z",
+   "vehicleLinks": [
+    {
+     "id": "00000000-0000-4000-8000-000000000018",
+     "isPluggedInToThisCharger": false,
+     "vehicle": {
+      "id": "00000000-0000-4000-8000-000000000019",
+      "lastSeen": "2026-01-02T03:04:05.000Z",
+      "enodeUserId": "00000000-0000-4000-8000-000000000020",
+      "enodeVehicleId": "00000000-0000-4000-8000-000000000021",
+      "refreshRequested": true,
+      "vehicleInformation": {
+       "brand": "text",
+       "model": "text",
+       "modelVariant": "text",
+       "vehicleRegistrationPlate": null,
+       "colour": "text",
+       "displayName": "text",
+       "displayNameSource": "user",
+       "evDatabaseId": "text"
+      },
+      "chargeState": {
+       "batteryCapacity": 12.0,
+       "batteryLevelPercent": 12,
+       "chargeLimitPercent": 12,
+       "chargeLimitSource": "default",
+       "chargeRate": null,
+       "chargeTimeRemaining": null,
+       "isCharging": false,
+       "isFullyCharged": true,
+       "isPluggedIn": false,
+       "lastUpdated": "2026-01-02T03:04:05.000Z",
+       "maxCurrent": null,
+       "powerDeliveryState": "UNPLUGGED",
+       "range": 12,
+       "chargeLimitSettable": true
+      },
+      "odometer": {
+       "distanceKm": 12,
+       "lastUpdated": "2026-01-02T03:04:05.000Z"
+      },
+      "interventions": {
+       "all": "text",
+       "information": [],
+       "chargeState": []
+      },
+      "learnedBatteryEfficiencyFactor": 12.0,
+      "efficiencySessionCount": 12
+     },
+     "intents": {
+      "id": "00000000-0000-4000-8000-000000000022",
+      "details": [
+       {
+        "chargeKWh": 12.0,
+        "dayOfWeek": "MONDAY",
+        "chargeByTime": "00:00:00"
+       },
+       {
+        "chargeKWh": 12.0,
+        "dayOfWeek": "TUESDAY",
+        "chargeByTime": "00:00:00"
+       },
+       {
+        "chargeKWh": 12.0,
+        "dayOfWeek": "WEDNESDAY",
+        "chargeByTime": "00:00:00"
+       },
+       {
+        "chargeKWh": 12.0,
+        "dayOfWeek": "THURSDAY",
+        "chargeByTime": "00:00:00"
+       },
+       {
+        "chargeKWh": 12.0,
+        "dayOfWeek": "FRIDAY",
+        "chargeByTime": "00:00:00"
+       },
+       {
+        "chargeKWh": 12.0,
+        "dayOfWeek": "SATURDAY",
+        "chargeByTime": "00:00:00"
+       },
+       {
+        "chargeKWh": 12.0,
+        "dayOfWeek": "SUNDAY",
+        "chargeByTime": "00:00:00"
+       }
+      ],
+      "maxPrice": null,
+      "createdAt": "2026-01-02T03:04:05.905Z",
+      "updatedAt": "2026-01-02T03:04:05.905Z"
+     },
+     "isPrimary": true
+    }
+   ],
+   "thirdPartyManagerProviderId": "00000000-0000-4000-8000-000000000023",
+   "isDeletable": false
+  }
+ },
+ "smart INACTIVE": {
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+   "id": "00000000-0000-4000-8000-000000000024",
+   "ppid": "PSL-123456",
+   "status": "INACTIVE",
+   "statusEffectiveFrom": "2026-01-02T03:04:05.466Z",
+   "preferences": null,
+   "createdAt": "2026-01-02T03:04:05.793Z",
+   "vehicleLinks": [
+    {
+     "id": "00000000-0000-4000-8000-000000000025",
+     "isPluggedInToThisCharger": false,
+     "vehicle": {
+      "id": "00000000-0000-4000-8000-000000000026",
+      "lastSeen": "2026-01-02T03:04:05.000Z",
+      "enodeUserId": "00000000-0000-4000-8000-000000000027",
+      "enodeVehicleId": "00000000-0000-4000-8000-000000000028",
+      "refreshRequested": true,
+      "vehicleInformation": {
+       "brand": "text",
+       "model": "text",
+       "modelVariant": "text",
+       "vehicleRegistrationPlate": null,
+       "colour": "text",
+       "displayName": "text",
+       "displayNameSource": "user",
+       "evDatabaseId": "text"
+      },
+      "chargeState": {
+       "batteryCapacity": 12.0,
+       "batteryLevelPercent": 12,
+       "chargeLimitPercent": 12,
+       "chargeLimitSource": "default",
+       "chargeRate": null,
+       "chargeTimeRemaining": null,
+       "isCharging": false,
+       "isFullyCharged": true,
+       "isPluggedIn": false,
+       "lastUpdated": "2026-01-02T03:04:05.000Z",
+       "maxCurrent": null,
+       "powerDeliveryState": "UNPLUGGED",
+       "range": 12,
+       "chargeLimitSettable": true
+      },
+      "odometer": {
+       "distanceKm": 12,
+       "lastUpdated": "2026-01-02T03:04:05.000Z"
+      },
+      "interventions": {
+       "all": "text",
+       "information": [],
+       "chargeState": []
+      },
+      "learnedBatteryEfficiencyFactor": 12.0,
+      "efficiencySessionCount": 12
+     },
+     "intents": {
+      "id": "00000000-0000-4000-8000-000000000029",
+      "details": [
+       {
+        "chargeKWh": 12.0,
+        "dayOfWeek": "MONDAY",
+        "chargeByTime": "00:00:00"
+       },
+       {
+        "chargeKWh": 12.0,
+        "dayOfWeek": "TUESDAY",
+        "chargeByTime": "00:00:00"
+       },
+       {
+        "chargeKWh": 12.0,
+        "dayOfWeek": "WEDNESDAY",
+        "chargeByTime": "00:00:00"
+       },
+       {
+        "chargeKWh": 12.0,
+        "dayOfWeek": "THURSDAY",
+        "chargeByTime": "00:00:00"
+       },
+       {
+        "chargeKWh": 12.0,
+        "dayOfWeek": "FRIDAY",
+        "chargeByTime": "00:00:00"
+       },
+       {
+        "chargeKWh": 12.0,
+        "dayOfWeek": "SATURDAY",
+        "chargeByTime": "00:00:00"
+       },
+       {
+        "chargeKWh": 12.0,
+        "dayOfWeek": "SUNDAY",
+        "chargeByTime": "00:00:00"
+       }
+      ],
+      "maxPrice": null,
+      "createdAt": "2026-01-02T03:04:05.905Z",
+      "updatedAt": "2026-01-02T03:04:05.905Z"
+     },
+     "isPrimary": true
+    }
+   ],
+   "thirdPartyManagerProviderId": "00000000-0000-4000-8000-000000000030",
+   "isDeletable": false
+  }
+ },
+ "manual schedules": {
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+   "data": [
+    {
+     "uid": "00000000-0000-4000-8000-000000000031",
+     "startDay": 1,
+     "startTime": "00:00:00",
+     "endDay": 1,
+     "endTime": "00:00:01",
+     "status": {
+      "isActive": false
+     }
+    },
+    {
+     "uid": "00000000-0000-4000-8000-000000000032",
+     "startDay": 2,
+     "startTime": "00:00:00",
+     "endDay": 2,
+     "endTime": "00:00:01",
+     "status": {
+      "isActive": false
+     }
+    },
+    {
+     "uid": "00000000-0000-4000-8000-000000000033",
+     "startDay": 3,
+     "startTime": "00:00:00",
+     "endDay": 3,
+     "endTime": "00:00:01",
+     "status": {
+      "isActive": false
+     }
+    },
+    {
+     "uid": "00000000-0000-4000-8000-000000000034",
+     "startDay": 4,
+     "startTime": "00:00:00",
+     "endDay": 4,
+     "endTime": "00:00:01",
+     "status": {
+      "isActive": false
+     }
+    },
+    {
+     "uid": "00000000-0000-4000-8000-000000000035",
+     "startDay": 5,
+     "startTime": "00:00:00",
+     "endDay": 5,
+     "endTime": "00:00:01",
+     "status": {
+      "isActive": false
+     }
+    },
+    {
+     "uid": "00000000-0000-4000-8000-000000000036",
+     "startDay": 6,
+     "startTime": "00:00:00",
+     "endDay": 6,
+     "endTime": "00:00:01",
+     "status": {
+      "isActive": false
+     }
+    },
+    {
+     "uid": "00000000-0000-4000-8000-000000000037",
+     "startDay": 7,
+     "startTime": "00:00:00",
+     "endDay": 7,
+     "endTime": "00:00:01",
+     "status": {
+      "isActive": false
+     }
+    }
+   ]
+  }
+ },
+ "overrides": {
+  "status": 200,
+  "content_type": "application/json",
+  "body": [
+   {
+    "id": "text",
+    "requestedAt": "2026-01-02T03:04:05.000Z",
+    "receivedAt": "2026-01-02T03:04:05.000Z",
+    "endAt": "2026-01-02T03:04:05.000Z",
+    "deletedAt": "2026-01-02T03:04:05.412Z",
+    "createdSource": "API3",
+    "endedSource": "API3",
+    "evse": {
+     "door": "A",
+     "ocppEvseId": 1
+    },
+    "chargingStation": {
+     "ppid": "PSL-123456"
+    }
+   },
+   {
+    "id": "text",
+    "requestedAt": "2026-01-02T03:04:05.000Z",
+    "receivedAt": "2026-01-02T03:04:05.000Z",
+    "deletedAt": "2026-01-02T03:04:05.094Z",
+    "createdSource": "POD_APP",
+    "endedSource": "DELEGATED_CONTROL_CHANGE",
+    "evse": {
+     "door": "A",
+     "ocppEvseId": 1
+    },
+    "chargingStation": {
+     "ppid": "PSL-123456"
+    }
+   }
+  ]
+ },
+ "legacy override": {
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+   "ppid": "PSL-123456",
+   "requested_at": "2026-01-02T03:04:05.000Z",
+   "received_at": "2026-01-02T03:04:05.211Z",
+   "ends_at": "2026-01-02T03:04:05.000Z"
+  }
+ },
+ "set boost": {
+  "status": 201,
+  "content_type": "application/json",
+  "body": {
+   "ppid": "PSL-123456",
+   "requested_at": "2026-01-02T03:04:05.000Z",
+   "received_at": "2026-01-02T03:04:05.211Z",
+   "ends_at": "2026-01-02T03:04:05.000Z"
+  }
+ },
+ "stop boost": {
+  "status": 204,
+  "content_type": null,
+  "body": null
+ },
+ "set always on": {
+  "status": 201,
+  "content_type": "application/json",
+  "body": [
+   {
+    "id": "00000000-0000-4000-8000-000000000038",
+    "requestedAt": "2026-01-02T03:04:05.000Z",
+    "receivedAt": "2026-01-02T03:04:05.232Z",
+    "createdSource": "POD_APP",
+    "endedSource": null,
+    "evse": {
+     "door": "A",
+     "ocppEvseId": 1
+    },
+    "chargingStation": {
+     "ppid": "PSL-123456"
+    }
+   }
+  ]
+ },
+ "set scheduled": {
+  "status": 200,
+  "content_type": "text/html",
+  "body": null
+ },
+ "set smart": {
+  "status": 204,
+  "content_type": null,
+  "body": null
+ },
+ "set smart unchanged": {
+  "status": 400,
+  "content_type": "application/json",
+  "body": {
+   "message": "Request failed with status code 400"
+  }
+ },
+ "charges": {
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+   "charges": [
+    {
+     "id": 105,
+     "kwh_used": 5.0,
+     "duration": 240,
+     "starts_at": "2026-01-20T18:00:00+00:00",
+     "ends_at": "2026-01-20T22:00:00+00:00",
+     "charging_duration": {
+      "raw": 7200,
+      "formatted": [
+       {
+        "value": "2",
+        "unit": "hours"
+       }
+      ]
+     },
+     "billing_event": {
+      "id": null,
+      "amount": null,
+      "currency": "GBP",
+      "exchange_rate": 0,
+      "presentment_amount": null,
+      "presentment_currency": null
+     },
+     "location": {
+      "id": 1,
+      "home": true,
+      "address": {
+       "id": 1,
+       "business_name": ""
+      },
+      "timezone": "Europe/London"
+     },
+     "pod": {
+      "id": 198765
+     },
+     "billing_account": {
+      "currency": "GBP"
+     },
+     "energy_cost": 100,
+     "organisation": {
+      "id": null,
+      "name": null
+     }
+    },
+    {
+     "id": 104,
+     "kwh_used": 0,
+     "duration": 240,
+     "starts_at": "2026-01-19T18:00:00+00:00",
+     "ends_at": "2026-01-19T22:00:00+00:00",
+     "charging_duration": {
+      "raw": null,
+      "formatted": null
+     },
+     "billing_event": {
+      "id": null,
+      "amount": null,
+      "currency": "GBP",
+      "exchange_rate": 0,
+      "presentment_amount": null,
+      "presentment_currency": null
+     },
+     "location": {
+      "id": 1,
+      "home": true,
+      "address": {
+       "id": 1,
+       "business_name": ""
+      },
+      "timezone": "Europe/London"
+     },
+     "pod": {
+      "id": 198765
+     },
+     "billing_account": {
+      "currency": "GBP"
+     },
+     "energy_cost": null,
+     "organisation": {
+      "id": null,
+      "name": null
+     }
+    },
+    {
+     "id": 103,
+     "kwh_used": 3.0,
+     "duration": 240,
+     "starts_at": "2026-01-18T18:00:00+00:00",
+     "ends_at": "2026-01-18T22:00:00+00:00",
+     "charging_duration": {
+      "raw": 7200,
+      "formatted": [
+       {
+        "value": "2",
+        "unit": "hours"
+       }
+      ]
+     },
+     "billing_event": {
+      "id": 1,
+      "amount": 12,
+      "currency": "GBP",
+      "exchange_rate": 1,
+      "presentment_amount": 12,
+      "presentment_currency": "text"
+     },
+     "location": {
+      "id": 1,
+      "home": false,
+      "address": {
+       "id": 1,
+       "business_name": "text"
+      },
+      "timezone": "Europe/London"
+     },
+     "pod": {
+      "id": 198765
+     },
+     "billing_account": {
+      "currency": "GBP"
+     },
+     "energy_cost": 102,
+     "organisation": {
+      "id": null,
+      "name": null
+     }
+    },
+    {
+     "id": 102,
+     "kwh_used": 0,
+     "duration": 240,
+     "starts_at": "2026-01-17T18:00:00+00:00",
+     "ends_at": "2026-01-17T22:00:00+00:00",
+     "charging_duration": {
+      "raw": 7200,
+      "formatted": [
+       {
+        "value": "2",
+        "unit": "hours"
+       }
+      ]
+     },
+     "billing_event": {
+      "id": null,
+      "amount": null,
+      "currency": "GBP",
+      "exchange_rate": 0,
+      "presentment_amount": null,
+      "presentment_currency": null
+     },
+     "location": {
+      "id": 1,
+      "home": true,
+      "address": {
+       "id": 1,
+       "business_name": ""
+      },
+      "timezone": "Europe/London"
+     },
+     "pod": {
+      "id": 198765
+     },
+     "billing_account": {
+      "currency": "GBP"
+     },
+     "energy_cost": 0,
+     "organisation": {
+      "id": null,
+      "name": null
+     }
+    },
+    {
+     "id": 101,
+     "kwh_used": 1.0,
+     "duration": 240,
+     "starts_at": "2026-01-16T18:00:00+00:00",
+     "ends_at": "2026-01-16T22:00:00+00:00",
+     "charging_duration": {
+      "raw": null,
+      "formatted": null
+     },
+     "billing_event": {
+      "id": null,
+      "amount": null,
+      "currency": "GBP",
+      "exchange_rate": 0,
+      "presentment_amount": null,
+      "presentment_currency": null
+     },
+     "location": {
+      "id": 1,
+      "home": true,
+      "address": {
+       "id": 1,
+       "business_name": ""
+      },
+      "timezone": "Europe/London"
+     },
+     "pod": {
+      "id": 198765
+     },
+     "billing_account": {
+      "currency": "GBP"
+     },
+     "energy_cost": 104,
+     "organisation": {
+      "id": null,
+      "name": null
+     }
+    }
+   ],
+   "meta": {
+    "pagination": {
+     "current_page": 1,
+     "per_page": 500,
+     "page_count": 1,
+     "item_count": 5
+    }
+   }
+  }
+ }
+}
