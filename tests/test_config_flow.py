@@ -333,3 +333,41 @@ async def test_reauth_with_whitespace_in_stored_email(hass, bypass_get_data):
 
     assert result["reason"] == "reauth_successful"
     assert entry.data == MOCK_CONFIG
+
+
+@pytest.mark.asyncio
+async def test_dhcp_ignored_entry_does_not_abort_discovery(hass: HomeAssistant):
+    """An ignored config entry must not abort DHCP discovery for a new pod."""
+    ignored = MockConfigEntry(
+        domain=DOMAIN,
+        source=config_entries.SOURCE_IGNORE,
+        unique_id="00:11:22:33:44:55",
+        data={},
+    )
+    ignored.add_to_hass(hass)
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        data=DHCP_SERVICE_INFO,
+        context={"source": config_entries.SOURCE_DHCP},
+    )
+    assert result["type"] == FlowResultType.FORM
+    assert result["step_id"] == "user"
+
+    existing = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="other@example.com",
+        data=MOCK_CONFIG,
+    )
+    existing.add_to_hass(hass)
+    aborted = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        data=dhcp.DhcpServiceInfo(
+            hostname="podpoint-245EBE000001",
+            ip="192.168.1.201",
+            macaddress="245ebe000001",
+        ),
+        context={"source": config_entries.SOURCE_DHCP},
+    )
+    assert aborted["type"] == FlowResultType.ABORT
+    assert aborted["reason"] == "already_configured"

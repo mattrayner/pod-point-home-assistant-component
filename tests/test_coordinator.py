@@ -4,9 +4,10 @@
 import copy
 from datetime import timedelta
 from email.headerregistry import ContentTransferEncodingHeader
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock, patch
 
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from podpointclient.client import PodPointClient
 from podpointclient.errors import ApiConnectionError, AuthError, SessionError
@@ -228,3 +229,37 @@ async def test_last_charge_cost_prefers_newest_even_when_none(hass, bypass_get_d
     await coordinator.async_refresh()
 
     assert coordinator.data[0].last_charge_cost is None
+
+
+@pytest.mark.asyncio
+async def test_boundary_timer_not_armed_when_last_update_failed(hass, bypass_get_data):
+    """async_update_listeners does not arm a boundary timer after a failed update."""
+    coordinator = await subject_with_data(hass)
+    coordinator.data[0].charge_schedules[0].status.is_active = True
+    coordinator.last_update_success = False
+
+    with patch(
+        "custom_components.pod_point.coordinator.async_track_point_in_utc_time"
+    ) as track:
+        coordinator.async_update_listeners()
+        track.assert_not_called()
+
+        coordinator.last_update_success = True
+        coordinator.async_update_listeners()
+        track.assert_called_once()
+
+    await coordinator.async_shutdown()
+
+
+@pytest.mark.asyncio
+async def test_repair_issue_skipped_when_ppid_is_none(hass, bypass_get_data):
+    """A pod without a ppid does not create a firmware_update_None issue."""
+    coordinator = await subject_with_data(hass)
+    pod = coordinator.data[0]
+    pod.ppid = None
+    firmware = Mock(update_available=True)
+    process = "_PodPointDataUpdateCoordinator__process_repair_notification"
+
+    getattr(coordinator, process)(hass, firmware, pod)
+
+    assert not ir.async_get(hass).issues

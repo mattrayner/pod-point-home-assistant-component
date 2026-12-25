@@ -39,7 +39,7 @@ from .coordinator import PodPointConfigEntry, PodPointDataUpdateCoordinator
 from .migration import async_migrate_devices, async_remove_from_entry
 from .services import async_register_services
 
-_LOGGER: logging.Logger = logging.getLogger(__package__)
+_LOGGER: logging.Logger = logging.getLogger(__name__)
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -61,7 +61,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     if hass.http:
         files_path = Path(__file__).parent / "static"
         await hass.http.async_register_static_paths(
-            [StaticPathConfig(APP_IMAGE_URL_BASE, str(files_path), False)]
+            [StaticPathConfig(APP_IMAGE_URL_BASE, str(files_path), True)]
         )
 
     return True
@@ -284,6 +284,8 @@ async def async_remove_config_entry_device(
     coordinator.forgotten_pod_ids |= {
         pod.id for pod in coordinator.data or [] if _is_current_device(device, [pod])
     }
+    if device.name:
+        _async_pod_removed(hass, entry, device.name)
     return True
 
 

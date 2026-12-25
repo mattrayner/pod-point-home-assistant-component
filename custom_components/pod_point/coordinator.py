@@ -3,6 +3,7 @@ Data coordinator for pod point client
 """
 
 import asyncio
+from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 import logging
 from typing import Any, Awaitable, Coroutine, Dict, List, Set, Tuple, cast
@@ -34,7 +35,9 @@ from podpointclient.user import User
 from .const import DOMAIN, LIMITED_POD_INCLUDES
 from .schedule import async_load_time_zone, next_availability_change
 
-_LOGGER: logging.Logger = logging.getLogger(__package__)
+_LOGGER: logging.Logger = logging.getLogger(__name__)
+
+_COMMAND_CHECK: ContextVar[bool] = ContextVar("pod_point_command_check", default=False)
 
 type PodPointConfigEntry = ConfigEntry[PodPointDataUpdateCoordinator]
 
@@ -129,7 +132,6 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
         self._full_history_at: datetime | None = None
         # Set by each successful poll, until absences have been counted for it
         self.uncounted_response = False
-        self._command_checks = 0
         self._full_poll_at: datetime | None = None
         self._newest_charge_id: int | None = None  # From any location, to page back to
         # When each pod, by id, was last sent a command
@@ -153,7 +155,7 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
             # Pod Point block accounts which send too many requests, so with recent data
             # the check after a command only fetches what a command can change
             after_command = (
-                self._command_checks > 0
+                _COMMAND_CHECK.get()
                 and self._full_poll_at is not None
                 and self.update_interval is not None
                 and dt_util.utcnow() - self._full_poll_at < self.update_interval / 2
@@ -362,7 +364,7 @@ Updated Charges: %s\nCombined Charges: %s",
             ) from exception
 
         except Exception as exception:
-            _LOGGER.debug("Unexpected error from Pod Point", exc_info=True)
+            _LOGGER.debug("Unexpected error from Pod Point")
             raise UpdateFailed(
                 translation_domain=DOMAIN,
                 translation_key="unexpected_error",
@@ -374,6 +376,9 @@ Updated Charges: %s\nCombined Charges: %s",
         """Update the entities, and again once a schedule or boost starts or ends."""
         super().async_update_listeners()
         self.__cancel_boundary_update()
+
+        if not self.last_update_success:
+            return
 
         now = dt_util.utcnow()
         changes = [
@@ -440,7 +445,7 @@ Updated Charges: %s\nCombined Charges: %s",
                 _LOGGER.warning(
                     "Pod Point rejected command (%s): %s",
                     exception.status,
-                    exception,
+                    failure_reason(exception),
                 )
             else:
                 _LOGGER.debug(
@@ -465,11 +470,11 @@ Updated Charges: %s\nCombined Charges: %s",
     async def __async_check_command(self) -> None:
         # Straight away, as Home Assistant skips the next command of a script without an
         # error if its entity still looks unavailable. A requested refresh can wait 10s
-        self._command_checks += 1
+        token = _COMMAND_CHECK.set(True)
         try:
             await self.async_refresh()
         finally:
-            self._command_checks -= 1
+            _COMMAND_CHECK.reset(token)
 
     async def __async_uncancelled(self, refresh: Coroutine[Any, Any, None]) -> None:
         """Finish a refresh even if the script which is waiting for it is stopped.
@@ -490,7 +495,7 @@ Updated Charges: %s\nCombined Charges: %s",
         Authentication errors, and being told to stop, still fail the poll. So does any
         error if the request is required, as there is no earlier value to keep.
         """
-        name = what if pod is None else f"{what} for {pod.ppid}"
+        key = what if pod is None else f"{what}:{pod.id}"
         try:
             result = await request
         except (AuthError, SessionError):
@@ -498,18 +503,18 @@ Updated Charges: %s\nCombined Charges: %s",
         except APIError as exception:
             if required or _is_blocked(exception):
                 raise
-            if name not in self._failing_requests:
-                self._failing_requests.add(name)
+            if key not in self._failing_requests:
+                self._failing_requests.add(key)
                 _LOGGER.warning(
                     "Could not fetch %s from Pod Point: %s",
-                    name,
+                    what,
                     failure_reason(exception),
                 )
             return (False, None)
 
-        if name in self._failing_requests:
-            self._failing_requests.remove(name)
-            _LOGGER.info("Fetching %s from Pod Point recovered", name)
+        if key in self._failing_requests:
+            self._failing_requests.remove(key)
+            _LOGGER.info("Fetching %s from Pod Point recovered", what)
         return (True, result)
 
     def __group_pods_by_unit_id(
@@ -697,7 +702,7 @@ Updated Charges: %s\nCombined Charges: %s",
         self, hass: HomeAssistant, firmware: Firmware, pod: Pod
     ) -> None:
         # The account may have been deleted since, along with its notices
-        if self._shutdown_requested:
+        if self._shutdown_requested or not pod.ppid:
             return
 
         if firmware.update_available:
@@ -776,10 +781,7 @@ Updated Charges: %s\nCombined Charges: %s",
                 continue
 
             if len(pod_firmwares) <= 0:
-                _LOGGER.warning(
-                    "Unable to retrive firmware information for Pod %s",
-                    pod.ppid,
-                )
+                _LOGGER.warning("Unable to retrieve firmware information for pod")
             else:
                 for firmware in pod_firmwares:
                     self.__process_repair_notification(
@@ -829,16 +831,17 @@ Updated Charges: %s\nCombined Charges: %s",
             if slow_poll or pod.id not in self._not_pod_home:
                 await self.__async_update_smart_charging(pod, previous)
 
+            # Pod Home status changed since setup, so entities need to be recreated
+            if (
+                previous is not None
+                and previous.is_pod_home != pod.is_pod_home
+                and self.config_entry is not None
+            ):
+                self.hass.config_entries.async_schedule_reload(
+                    self.config_entry.entry_id
+                )
+
             if pod.is_pod_home:
-                # Moved to Pod Home since setup, so it needs different entities
-                if (
-                    previous is not None
-                    and not previous.is_pod_home
-                    and self.config_entry is not None
-                ):
-                    self.hass.config_entries.async_schedule_reload(
-                        self.config_entry.entry_id
-                    )
 
                 fetched, override = await self.__async_optional(
                     "charge override",

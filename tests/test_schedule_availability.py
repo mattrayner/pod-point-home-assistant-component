@@ -192,12 +192,25 @@ def test_window_while_the_clocks_go_back():
 
 
 def test_window_while_the_clocks_go_forward():
-    # 01:00-02:00 does not happen on 2026-03-29
+    # 01:00-02:00 does not happen on 2026-03-29: 01:30 clamps to 02:00 BST (01:00 UTC)
     pod = _pod_with((7, "01:30", 7, "02:30"))
     info = compute_charging_availability(pod, now=_utc(2026, 3, 28, 12, 0))
     assert info.available is False
+    assert info.available_from == _utc(2026, 3, 29, 1, 0)
+    assert info.available_to == _utc(2026, 3, 29, 1, 30)
+
+    pod = _pod_with((7, "01:30", 7, "02:15"))
+    info = compute_charging_availability(pod, now=_utc(2026, 3, 28, 12, 0))
+    assert info.available is False
+    assert info.available_from == _utc(2026, 3, 29, 1, 0)
+    assert info.available_to == _utc(2026, 3, 29, 1, 15)
+
+    # Entirely inside the skipped hour is still skipped
+    pod = _pod_with((7, "01:30", 7, "01:45"))
+    info = compute_charging_availability(pod, now=_utc(2026, 3, 28, 12, 0))
+    assert info.available is False
     assert info.available_from == _utc(2026, 4, 5, 0, 30)
-    assert info.available_to == _utc(2026, 4, 5, 1, 30)
+    assert info.available_to == _utc(2026, 4, 5, 0, 45)
 
 
 def test_times_are_in_the_pods_time_zone():

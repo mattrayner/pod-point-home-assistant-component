@@ -38,7 +38,7 @@ charge_now:
           min: 0
           max: 59
     seconds:
-      name: Seconds(s)
+      name: Second(s)
       description: How many seconds would you like to enable 'Charge Now' for?
       required: false
       default: 0

@@ -12,7 +12,7 @@ from .const import DOMAIN
 from .coordinator import PodPointConfigEntry, PodPointDataUpdateCoordinator
 from .entity import PodPointEntity
 
-_LOGGER: logging.Logger = logging.getLogger(__package__)
+_LOGGER: logging.Logger = logging.getLogger(__name__)
 
 PARALLEL_UPDATES = 1
 

@@ -160,12 +160,12 @@ class PodPointFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
         self, discovery_info: DhcpServiceInfo
     ) -> config_entries.ConfigFlowResult:
         formatted_mac = format_mac(discovery_info.macaddress)
-        _LOGGER.debug("Found PodPoint device with mac %s", formatted_mac)
+        _LOGGER.debug("Found PodPoint device via DHCP")
 
         await self.async_set_unique_id(formatted_mac)
         self._abort_if_unique_id_configured()
 
-        if self._async_current_entries():
+        if self._async_current_entries(include_ignore=False):
             return self.async_abort(reason="already_configured")
 
         return await self.async_step_user()

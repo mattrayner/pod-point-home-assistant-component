@@ -21,7 +21,7 @@ from podpointclient.pod import Pod
 from .const import DOMAIN, NAME
 from .coordinator import PodPointConfigEntry
 
-_LOGGER: logging.Logger = logging.getLogger(__package__)
+_LOGGER: logging.Logger = logging.getLogger(__name__)
 
 
 def _identifiers(device: dr.DeviceEntry) -> Set[str | None]:

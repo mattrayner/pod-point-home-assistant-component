@@ -24,7 +24,6 @@ from podpointclient.pod import Pod
 from podpointclient.schedule import Schedule, ScheduleStatus
 import pytest
 from .ha import MockConfigEntry
-import pytz
 
 from custom_components.pod_point import async_setup_entry
 from custom_components.pod_point.const import (
@@ -327,8 +326,20 @@ async def test_pod_point_entity(hass, bypass_get_data):
     entity.pod.model.name = "SOLO3"
     assert None == entity.image
 
+    entity.pod.model.name = "S7-FOO-BAR"
+    assert entity.image is None
+
+    entity.pod.model.name = "S22-UC-03"
+    assert entity.image is None
+
     entity.pod.model.name = None
     assert None == entity.image
+
+    # A pod id of 0 must still produce a pod-scoped unique_id
+    original_id = entity.pod.id
+    entity.pod.id = 0
+    assert entity.unique_id == "pod_point_0_PSL-123456"
+    entity.pod.id = original_id
 
     # Test states for ev and evse suspended
     assert "charging" == entity.state
@@ -351,8 +362,8 @@ async def test_pod_point_entity(hass, bypass_get_data):
     assert entity.state == "out-of-service"
 
     # Test pending status
-    entity.coordinator.command_sent_at[entity.pod.id] = datetime.now(tz=pytz.utc)
-    entity.pod.last_message_at = datetime.now(tz=pytz.utc) - timedelta(minutes=5)
+    entity.coordinator.command_sent_at[entity.pod.id] = datetime.now(tz=timezone.utc)
+    entity.pod.last_message_at = datetime.now(tz=timezone.utc) - timedelta(minutes=5)
     entity._PodPointEntity__update_attrs()
     assert entity.state == "pending"
 

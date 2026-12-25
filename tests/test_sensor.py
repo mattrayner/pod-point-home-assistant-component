@@ -42,7 +42,12 @@ from custom_components.pod_point.const import (
 from custom_components.pod_point.sensor import (
     PodPointAccountBalanceEntity,
     PodPointChargeOverrideEntity,
+    PodPointChargeTimeSensor,
+    PodPointCurrentEnergySensor,
+    PodPointLastCompleteChargeCostSensor,
     PodPointSensor,
+    PodPointSignalStrengthSensor,
+    PodPointTotalCostSensor,
     PodPointTotalEnergySensor,
     async_setup_entry,
 )
@@ -107,7 +112,7 @@ async def test_status_pod_sensor(hass, bypass_get_data):
     assert "/api/pod_point/static/2c.png" == status.entity_picture
 
     status.pod.model.name = "XX-XX-XX-XX"
-    assert "/api/pod_point/static/xx.png" == status.entity_picture
+    assert status.entity_picture is None
 
     assert [
         ATTR_STATE_AVAILABLE,
@@ -495,3 +500,37 @@ async def test_total_energy_initial_diff_is_zero_when_loaded(hass, bypass_get_da
     coordinator.charges_loaded = False
     unloaded = PodPointTotalEnergySensor(coordinator, config_entry, 0)
     assert unloaded.total_kwh_diff is None
+
+
+@pytest.mark.asyncio
+async def test_energy_sensors_clean_attrs_on_init(hass, bypass_get_data):
+    """Total and current energy sensors expose clean attrs immediately after __init__."""
+    coordinator = await coordinator_with_data(hass)
+    coordinator.data[0].total_kwh = 42.5
+    coordinator.charges_loaded = True
+    config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
+
+    for cls in (PodPointTotalEnergySensor, PodPointCurrentEnergySensor):
+        sensor = cls(coordinator, config_entry, 0)
+        assert "total_kwh_difference" in sensor.extra_state_attributes
+        assert sensor.extra_state_attributes["total_kwh_difference"] == 0.0
+        for raw_key in ("charge_schedules", "firmware", "statuses"):
+            assert raw_key not in sensor.extra_state_attributes
+
+
+@pytest.mark.asyncio
+async def test_sensor_suggested_display_precision(hass, bypass_get_data):
+    """Numeric sensors declare expected suggested_display_precision."""
+    _, sensors = await setup_sensors(hass)
+    expected = {
+        PodPointTotalEnergySensor: 2,
+        PodPointCurrentEnergySensor: 2,
+        PodPointTotalCostSensor: 2,
+        PodPointLastCompleteChargeCostSensor: 2,
+        PodPointAccountBalanceEntity: 2,
+        PodPointSignalStrengthSensor: 0,
+        PodPointChargeTimeSensor: 0,
+    }
+    by_type = {type(sensor): sensor for sensor in sensors}
+    for cls, precision in expected.items():
+        assert by_type[cls].suggested_display_precision == precision

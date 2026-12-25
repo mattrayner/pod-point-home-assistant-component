@@ -317,7 +317,7 @@ Option | Default | Description
 ---|---|---
 Cable status / sensors / charging switches / firmware sensor | On | Turn each group of entities on or off.
 Basic charging mode selector | On | Turn the **Basic charging mode** selector, for Pod Home chargers, on or off.
-Enable verbose HTTP logging | Off | Writes Pod Point responses to the debug log. **These include personal details such as your name, address and location**, so remove them before sharing a log.
+Enable verbose HTTP logging | Off | Writes Pod Point responses to the debug log. Personal details, tokens and credentials are redacted, though you should still review verbose logs before sharing them.
 
 ## Entity names
 

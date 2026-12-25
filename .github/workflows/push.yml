@@ -13,7 +13,9 @@ jobs:
     runs-on: "ubuntu-latest"
     name: Validate
     steps:
-        - uses: "actions/checkout@v7"
+        - uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1" # v7
+          with:
+            persist-credentials: false
 
         - name: HACS validation
           uses: "hacs/action@1ebf01c408f29afcb6406bd431bc98fd8cbb15aa" # main
@@ -27,8 +29,10 @@ jobs:
     runs-on: "ubuntu-latest"
     name: Check style formatting
     steps:
-        - uses: "actions/checkout@v7"
-        - uses: "actions/setup-python@v7"
+        - uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1" # v7
+          with:
+            persist-credentials: false
+        - uses: "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0" # v7
           with:
             python-version: "3.14"
         - run: python3 -m pip install "black==26.*"
@@ -39,9 +43,11 @@ jobs:
     name: Check types
     steps:
       - name: Check out code from GitHub
-        uses: "actions/checkout@v7"
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1" # v7
+        with:
+          persist-credentials: false
       - name: Setup Python
-        uses: "actions/setup-python@v7"
+        uses: "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0" # v7
         with:
           python-version: "3.14"
       - name: Install requirements
@@ -54,18 +60,20 @@ jobs:
     name: Run tests
     steps:
       - name: Check out code from GitHub
-        uses: "actions/checkout@v7"
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1" # v7
+        with:
+          persist-credentials: false
       - name: Setup Python
-        uses: "actions/setup-python@v7"
+        uses: "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0" # v7
         with:
           python-version: "3.14"
       - name: Setup Java
-        uses: "actions/setup-java@v6"
+        uses: "actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880" # v6
         with:
           distribution: "temurin"
           java-version: "21"
       - name: Cache LanguageTool
-        uses: "actions/cache@v6"
+        uses: "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9" # v6
         with:
           path: ~/.cache/language_tool_python
           key: language-tool-6.8
@@ -87,18 +95,20 @@ jobs:
     name: Run tests on minimum Home Assistant
     steps:
       - name: Check out code from GitHub
-        uses: "actions/checkout@v7"
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1" # v7
+        with:
+          persist-credentials: false
       - name: Setup Python
-        uses: "actions/setup-python@v7"
+        uses: "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0" # v7
         with:
           python-version: "3.14"
       - name: Setup Java
-        uses: "actions/setup-java@v6"
+        uses: "actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880" # v6
         with:
           distribution: "temurin"
           java-version: "21"
       - name: Cache LanguageTool
-        uses: "actions/cache@v6"
+        uses: "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9" # v6
         with:
           path: ~/.cache/language_tool_python
           key: language-tool-6.8

@@ -315,3 +315,17 @@ async def test_remove_entry_clears_absences(hass, account):
     await hass.async_block_till_done()
 
     assert entry.entry_id not in hass.data.get(ABSENCES, {})
+
+
+async def test_manual_device_deletion_cleans_up_firmware_issue(hass, account):
+    """Removing a device manually deletes its firmware repair issue unless shared."""
+    with patch(f"{CLIENT}.async_get_firmware", new=get_outdated_firmware):
+        entry = await set_up(hass)
+        assert firmware_issue(hass)
+
+        account.pods = [FIRST]
+        await refresh(hass, entry)
+
+        assert await async_remove_config_entry_device(hass, entry, device(hass))
+        assert not firmware_issue(hass)
+        assert firmware_issue(hass, FIRST["ppid"])

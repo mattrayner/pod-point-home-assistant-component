@@ -36,7 +36,7 @@ from .schedule import (
     compute_charging_availability,
 )
 
-_LOGGER: logging.Logger = logging.getLogger(__package__)
+_LOGGER: logging.Logger = logging.getLogger(__name__)
 
 # The parts of a pod which are put on the state, where any user can read them and the
 # recorder stores them. Anything else, such as the home's location and the name and
@@ -237,7 +237,7 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
     @property
     def unique_id(self) -> str:
         """Return a unique ID to use for this entity."""
-        if self.pod.id:
+        if self.pod.id is not None:
             return f"{DOMAIN}_{self.pod.id}_{self.pod.ppid}"
 
         return self.config_entry.entry_id
@@ -422,7 +422,11 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
         if model_id == "05":
             img = "UC-05"
 
-        return f"{APP_IMAGE_URL_BASE}/{img.lower()}.png"
+        slug = img.lower()
+        if slug not in {"2c", "2c-03", "uc", "uc-03", "uc-05"}:
+            return None
+
+        return f"{APP_IMAGE_URL_BASE}/{slug}.png"
 
     def __model_slug(self, model: str) -> List[str]:
         return model.upper()[3:8].split("-")

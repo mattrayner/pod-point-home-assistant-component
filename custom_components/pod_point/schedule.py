@@ -165,6 +165,30 @@ def _summarize_schedules(schedules: list[Schedule]) -> tuple[list[dict[str, Any]
     return entries, f"{len(active_entries)} active windows"
 
 
+def _to_utc_clamped(day: date, clock: time, tz: ZoneInfo | timezone) -> datetime:
+    """Convert a local wall time to UTC, clamping spring-forward gaps to the transition."""
+    dt = datetime.combine(day, clock, tzinfo=tz)
+    utc = dt.astimezone(timezone.utc)
+    roundtrip = utc.astimezone(tz)
+    if roundtrip.replace(tzinfo=None) == dt.replace(tzinfo=None):
+        return utc
+
+    # Nonexistent wall time during a spring-forward gap: find the transition instant
+    target_offset = roundtrip.utcoffset()
+    lo = int(dt.replace(fold=1).timestamp())
+    hi = int(utc.timestamp())
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if (
+            datetime.fromtimestamp(mid, tz=timezone.utc).astimezone(tz).utcoffset()
+            == target_offset
+        ):
+            hi = mid
+        else:
+            lo = mid + 1
+    return datetime.fromtimestamp(hi, tz=timezone.utc)
+
+
 def _expand_windows(
     schedules: list[Schedule],
     now_local: datetime,
@@ -197,10 +221,8 @@ def _expand_windows(
             if end_date == start_date and end_t < start_t:
                 end_date += timedelta(days=1)
 
-            start = datetime.combine(start_date, start_t, tzinfo=tz)
-            end = datetime.combine(end_date, end_t, tzinfo=tz)
-            start_utc = start.astimezone(timezone.utc)
-            end_utc = end.astimezone(timezone.utc)
+            start_utc = _to_utc_clamped(start_date, start_t, tz)
+            end_utc = _to_utc_clamped(end_date, end_t, tz)
             # Skipped entirely by the clocks going forward
             if end_utc <= start_utc:
                 continue

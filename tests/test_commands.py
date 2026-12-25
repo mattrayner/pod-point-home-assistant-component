@@ -396,3 +396,50 @@ async def test_auth_error_on_command_respects_shutdown(hass, bypass_get_data):
         with pytest.raises(HomeAssistantError):
             await coordinator.async_send_command(fail())
         reauth.assert_not_called()
+
+
+async def test_manual_refresh_behind_command_check_does_not_downgrade(
+    hass, bypass_get_data
+):
+    """A manual refresh waiting behind a command check still performs a full poll."""
+    with patch(
+        f"{CLIENT}.async_get_smart_charging_status", return_value="INACTIVE"
+    ), patch(
+        f"{CLIENT}.async_get_all_pods",
+        side_effect=lambda *args, **kwargs: PodFactory().build_pods(
+            {"pods": [POD_COMPLETE_FIXTURE]}
+        ),
+    ):
+        coordinator = (await set_up(hass)).runtime_data
+        api = coordinator.api
+        started, release = asyncio.Event(), asyncio.Event()
+        original_get_pods = api.async_get_all_pods
+        call_count = 0
+
+        async def gated_pods(*args, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            if call_count == 1:
+                started.set()
+                await release.wait()
+            return await original_get_pods(*args, **kwargs)
+
+        with patch.object(api, "async_get_all_pods", new=gated_pods), patch.object(
+            api,
+            "async_get_connectivity_status",
+            wraps=api.async_get_connectivity_status,
+        ) as connectivity, patch.object(
+            api, "async_get_charges", wraps=api.async_get_charges
+        ) as charges:
+            cmd_task = hass.async_create_task(
+                coordinator.async_command_sent(coordinator.data[0])
+            )
+            await started.wait()
+            manual_task = hass.async_create_task(coordinator.async_refresh())
+            await asyncio.sleep(0)
+            release.set()
+            await asyncio.gather(cmd_task, manual_task)
+
+        # Command check was quick (0 connectivity/charges), manual refresh was full (1 each)
+        assert connectivity.call_count == 1
+        assert charges.call_count == 1
