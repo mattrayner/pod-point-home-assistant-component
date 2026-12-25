@@ -145,7 +145,9 @@ def _is_blocking(sched: Schedule) -> bool:
     return timedelta(0) < length <= BLOCKING_WINDOW
 
 
-def _summarize_schedules(schedules: list[Schedule]) -> tuple[list[dict[str, Any]], str]:
+def _summarize_schedules(
+    schedules: list[Schedule], open_days: set[int]
+) -> tuple[list[dict[str, Any]], str]:
     """Format schedules into attribute dicts and a concise summary string."""
     entries: list[dict[str, Any]] = []
     active_entries: list[Schedule] = []
@@ -168,7 +170,12 @@ def _summarize_schedules(schedules: list[Schedule]) -> tuple[list[dict[str, Any]
         return entries, "Off"
 
     if all(_is_blocking(sched) for sched in active_entries):
-        return entries, "Blocked"
+        if not open_days:
+            return entries, "Blocked"
+        blocked = ", ".join(
+            name for day, name in DAY_SHORT.items() if day not in open_days
+        )
+        return entries, f"Blocked {blocked}"
 
     time_pairs = {
         (_format_hhmm(s.start_time), _format_hhmm(s.end_time)) for s in active_entries
@@ -282,7 +289,8 @@ def compute_charging_availability(
     now_local = now_utc.astimezone(tz)
 
     raw_schedules = _active_schedules_for_pod(pod)
-    schedule_entries, schedule_summary = _summarize_schedules(raw_schedules)
+    open_days = _open_days(pod)
+    schedule_entries, schedule_summary = _summarize_schedules(raw_schedules, open_days)
 
     override = pod.charge_override
     # 1. Timed Boost / Charge Override active
@@ -357,7 +365,6 @@ def compute_charging_availability(
             schedule_summary=schedule_summary,
         )
 
-    open_days = _open_days(pod)
     windows = _expand_windows(raw_schedules, now_local, tz, open_days)
     if not windows:
         return ChargingAvailability(
@@ -370,8 +377,9 @@ def compute_charging_availability(
             schedule_summary=schedule_summary,
         )
 
-    # Joined up all week, so any end would only be that of the weeks we looked at
-    if any(end - start >= timedelta(days=7) for start, end in windows):
+    # Joined up all week, so any end would only be that of the weeks we looked at. A
+    # window of a week can also have a gap either side of it when the clocks go back
+    if len(windows) == 1 and windows[0][1] - windows[0][0] >= timedelta(days=7):
         return ChargingAvailability(
             available=True,
             available_from=None,

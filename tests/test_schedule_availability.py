@@ -1,6 +1,6 @@
 """Tests for Pod Point schedule and charging availability derivation."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from podpointclient.charge_override import ChargeOverride
 from podpointclient.pod import Pod
@@ -395,3 +395,27 @@ def test_reason_names_the_days_of_a_window_which_began_on_an_open_day():
 
     info = compute_charging_availability(pod, now=now)
     assert info.reason == "Inside active schedule window (Sun 00:00–Mon 05:00)"
+
+
+def test_summary_names_the_blocked_days():
+    now = datetime(2026, 12, 19, 12, tzinfo=timezone.utc)
+
+    def summary(days):
+        pod = _legacy(days, start="00:00:00", end="00:00:01")
+        info = compute_charging_availability(pod, now=now)
+        return info.available, info.schedule_summary
+
+    assert summary(range(1, 6)) == (True, "Blocked Mon, Tue, Wed, Thu, Fri")
+    assert summary(range(1, 8)) == (False, "Blocked")
+
+
+@pytest.mark.parametrize("day", [21, 28])
+def test_weekly_gap_around_the_clocks_going_back(day):
+    """That week is an hour longer, so is over seven days even with the gap"""
+    pod = _legacy([3], start="00:00:00", end="23:30:00")
+    # 23:45 in London, on the Wednesday before (BST) or after (GMT)
+    now = datetime(2026, 10, day, 22 if day == 21 else 23, 45, tzinfo=timezone.utc)
+
+    info = compute_charging_availability(pod, now=now)
+    assert info.available is False
+    assert info.available_from == now + timedelta(minutes=15)

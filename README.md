@@ -41,7 +41,7 @@ Platform | Description
 `sensor` (Balance) | Shows the balance on your Pod Point account.
 `sensor` (Charge Mode) | Shows the charge mode your pod is currently in/
 `sensor` (***Boost end time) | Shows the end time for any configured 'charge now' override.
-`sensor` (Charge schedule) | Summary of the pod's charging schedule, such as `Daily 00:30–04:30`, or `Blocked` if it only blocks charging, with each day in the `schedules` attribute.
+`sensor` (Charge schedule) | Summary of the pod's charging schedule, such as `Daily 00:30–04:30`, or `Blocked` if it only blocks charging (`Blocked Mon, Tue` if only on those days), with each day in the `schedules` attribute.
 `sensor` (Charging available from) | When the current or next charging window starts.
 `sensor` (Charging available to) | When the current or next charging window ends. During a boost, when the boost ends, even if your schedule then carries on.
 `binary_sensor` (Charging available) | Whether the pod will charge now, with a `reason`. Unknown when smart charging is on and has not yet decided.
@@ -164,6 +164,7 @@ Turning the switch off enables a charging schedule on your pod, and turning it o
 
 If your pod has one schedule for each of the seven days, each day keeps its own start and end times (including overnight windows such as 23:00 to 07:00). Otherwise the times of the first schedule are applied to all seven days. This means:
 
+* Turning the switch off also switches on the schedule of any day which was off, so that day no longer allows charging at any time. Turning it back on switches every day off.
 * Turning the switch off only blocks charging **outside** the scheduled window. During the window charging is still allowed, and the switch will show as on again.
 * If your pod has no schedule times, a window of 00:00:00 to 00:00:01 is used, which blocks charging for all but one second a day.
 * Without a schedule for every day, different times on different days are replaced by those of the first schedule.
