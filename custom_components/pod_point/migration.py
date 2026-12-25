@@ -10,7 +10,12 @@ import logging
 from typing import Dict, List, Set
 
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import (
+    area_registry as ar,
+    device_registry as dr,
+    entity_registry as er,
+    label_registry as lr,
+)
 from podpointclient.pod import Pod
 
 from .const import DOMAIN, NAME
@@ -236,16 +241,27 @@ def _async_carry_over(
 ) -> None:
     """Copy the user's settings to a device which does not have them."""
     donors = duplicates + shared
+    # A device can refer to an area or label which has since been deleted, and
+    # Home Assistant refuses to copy it
+    areas = ar.async_get(device_registry.hass)
+    label_registry = lr.async_get(device_registry.hass)
     area_id = keeper.area_id or next(
-        (device.area_id for device in donors if device.area_id), None
+        (
+            device.area_id
+            for device in donors
+            if device.area_id and areas.async_get_area(device.area_id)
+        ),
+        None,
     )
     # A shared device's name only suits the pod which keeps it
     name_by_user = keeper.name_by_user or next(
         (device.name_by_user for device in duplicates if device.name_by_user), None
     )
-    labels = keeper.labels or next(
-        (device.labels for device in donors if device.labels), set()
+    donor_labels = (
+        {label for label in device.labels if label_registry.async_get_label(label)}
+        for device in donors
     )
+    labels = keeper.labels or next((found for found in donor_labels if found), set())
     disabled_by = keeper.disabled_by
     # Only a keeper which was not in use takes on the disabled state
     if not entities.get(keeper.id) and any(
