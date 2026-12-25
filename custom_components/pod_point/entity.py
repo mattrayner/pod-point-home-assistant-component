@@ -179,10 +179,11 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
         should_be_suspended_evse = is_charging_state and (
             pod.charging_state == ATTR_STATE_SUSPENDED_EVSE
         )
+        command_sent_at = self.coordinator.command_sent_at.get(pod.id)
         should_be_pending = (
-            self.coordinator.last_message_at is not None
+            command_sent_at is not None
             and self.pod.last_message_at is not None
-            and self.coordinator.last_message_at > self.pod.last_message_at
+            and command_sent_at > self.pod.last_message_at
         )
 
         if should_be_waiting_state:

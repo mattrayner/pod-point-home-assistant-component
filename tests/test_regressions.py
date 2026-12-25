@@ -213,11 +213,10 @@ async def test_incremental_fetch_keeps_history(hass, bypass_get_data, newest_is_
 
 async def test_incremental_fetch_reaches_open_charge(hass, bypass_get_data):
     """Paging continues until an in progress charge has been updated"""
-    other_pod = charge(1, ended=False)
-    other_pod.pod.id = 1
-    coordinator = await refreshed(hass, [charge(3), charge(2), other_pod])
+    history = [charge(3, home=False), charge(2, home=False), charge(1, ended=False)]
+    coordinator = await refreshed(hass, history)
     coordinator.api.async_get_charges = AsyncMock(
-        side_effect=[[charge(3)], [charge(2)], [charge(1)]]
+        side_effect=[[charge(3, home=False)], [charge(2, home=False)], [charge(1)]]
     )
 
     await coordinator.async_refresh()

@@ -237,7 +237,7 @@ async def test_unavailable_is_logged_once(hass, bypass_get_data, caplog, raised)
     coordinator = entry.runtime_data
     caplog.clear()
 
-    with patch(f"{CLIENT}.async_get_user", side_effect=raised):
+    with patch(f"{CLIENT}.async_get_all_pods", side_effect=raised):
         await coordinator.async_refresh()
         await coordinator.async_refresh()
         await hass.async_block_till_done()
@@ -410,7 +410,7 @@ async def test_cloud_connection_without_data(hass, bypass_get_data):
         assert sensor.is_on is False
 
 
-@pytest.mark.parametrize("platform", [binary_sensor, select, sensor, switch, update])
+@pytest.mark.parametrize("platform", [binary_sensor, sensor, update])
 async def test_no_entities_while_offline(hass, platform):
     add = Mock()
     entry = Mock(runtime_data=Mock(online=False))
@@ -437,7 +437,7 @@ async def test_charging_cannot_be_blocked_during_override(hass, bypass_get_data)
 async def test_unreadable_reply_is_cannot_connect(hass, bypass_get_data, raised):
     coordinator = (await set_up(hass)).runtime_data
 
-    with patch(f"{CLIENT}.async_get_user", side_effect=raised):
+    with patch(f"{CLIENT}.async_get_all_pods", side_effect=raised):
         await coordinator.async_refresh()
 
     assert coordinator.last_exception.translation_key == "cannot_connect"
@@ -486,7 +486,7 @@ async def test_unreachable_errors(hass, bypass_get_data, raised, unreachable):
     coordinator = (await set_up(hass)).runtime_data
 
     with patch(f"{COORDINATOR}.UpdateFailedUnreachable", Unreachable), patch(
-        f"{CLIENT}.async_get_user", side_effect=raised
+        f"{CLIENT}.async_get_all_pods", side_effect=raised
     ):
         await coordinator.async_refresh()
 

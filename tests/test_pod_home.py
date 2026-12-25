@@ -182,7 +182,9 @@ async def test_moving_to_pod_home_reloads(hass, pod_home):
             entry.runtime_data.pods[0], name, getattr(entry.runtime_data.data[0], name)
         )
 
+    # Only checked now and then for a pod which was not Pod Home
     pod_home[0].return_value = "INACTIVE"
+    entry.runtime_data.firmware_refresh = 1
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
 
