@@ -103,7 +103,7 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
         self._fetched_charges: Dict[int, bool] = {}
         self.unmatched_charge_count = 0  # Home charges which match none of our pods
         self.charges_perpage_all = (
-            50  # When we are fetching all charges (new pod, or first launch)
+            500  # When we are fetching all charges (new pod, or first launch)
         )
         self.charges_perpage_update = (
             3  # Fetching an update, unlikely to change from poll to poll by more than 1
