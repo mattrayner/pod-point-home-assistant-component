@@ -128,6 +128,7 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
         self._full_history_at: datetime | None = None
         # Set by each successful poll, until absences have been counted for it
         self.uncounted_response = False
+        self._checking_command = False
         self._newest_charge_id: int | None = None  # From any location, to page back to
         # When each pod, by id, was last sent a command
         self.command_sent_at: Dict[int | None, datetime] = {}
@@ -291,7 +292,8 @@ Updated Charges: %s\nCombined Charges: %s",
             self.unmatched_charge_count = unmatched_charge_count
 
             self.online = True
-            self.uncounted_response = True
+            # Several commands in a row say little about how long a pod has been missing
+            self.uncounted_response = not self._checking_command
 
             return self.pods  # sets coordinator.data
 
@@ -433,14 +435,25 @@ Updated Charges: %s\nCombined Charges: %s",
     async def async_command_sent(self, pod: Pod) -> None:
         """Show the pod as pending until it next reports in, and check on it."""
         self.command_sent_at[pod.id] = datetime.now(timezone.utc)
-        await self.async_request_refresh()
+        # Straight away, as Home Assistant skips the next command of a script without an
+        # error if its entity still looks unavailable. A requested refresh can wait 10s
+        self._checking_command = True
+        try:
+            await self.async_refresh()
+        finally:
+            self._checking_command = False
 
     async def __async_optional[_T](
-        self, what: str, pod: Pod | None, request: Awaitable[_T]
+        self,
+        what: str,
+        pod: Pod | None,
+        request: Awaitable[_T],
+        required: bool = False,
     ) -> Tuple[bool, _T | None]:
         """Await a request which the poll can do without, saying if it succeeded.
 
-        Authentication errors, and being told to stop, still fail the poll.
+        Authentication errors, and being told to stop, still fail the poll. So does any
+        error if the request is required, as there is no earlier value to keep.
         """
         name = what if pod is None else f"{what} for {pod.ppid}"
         try:
@@ -448,7 +461,7 @@ Updated Charges: %s\nCombined Charges: %s",
         except (AuthError, SessionError):
             raise
         except APIError as exception:
-            if _is_blocked(exception):
+            if required or _is_blocked(exception):
                 raise
             if name not in self._failing_requests:
                 self._failing_requests.add(name)
@@ -790,15 +803,17 @@ Updated Charges: %s\nCombined Charges: %s",
                     "charge override",
                     pod,
                     self.api.async_get_charger_charge_overrides(pod=pod),
+                    required=previous is None,
                 )
-                if not fetched:
-                    override = previous.charge_override if previous else None
+                if not fetched and previous is not None:
+                    override = previous.charge_override
                 pod.charge_override = override
 
                 fetched, schedules = await self.__async_optional(
                     "manual schedules",
                     pod,
                     self.api.async_get_manual_schedules(pod=pod),
+                    required=previous is None,
                 )
                 if schedules is None:
                     schedules = previous.manual_schedules if previous else []

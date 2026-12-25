@@ -1,7 +1,7 @@
 """Schedule and charging availability helpers for Pod Point."""
 
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -115,6 +115,15 @@ def _format_hhmm(value: str | None) -> str:
     return f"{parts[0]}:{parts[1]}" if len(parts) >= 2 else value
 
 
+def _is_blocking(sched: Schedule) -> bool:
+    """Is this a window which only exists to block charging?"""
+    start, end = _parse_time(sched.start_time), _parse_time(sched.end_time)
+    if start is None or end is None or sched.start_day != sched.end_day:
+        return False
+    length = datetime.combine(date.min, end) - datetime.combine(date.min, start)
+    return timedelta(0) < length <= BLOCKING_WINDOW
+
+
 def _summarize_schedules(schedules: list[Schedule]) -> tuple[list[dict[str, Any]], str]:
     """Format schedules into attribute dicts and a concise summary string."""
     entries: list[dict[str, Any]] = []
@@ -136,6 +145,9 @@ def _summarize_schedules(schedules: list[Schedule]) -> tuple[list[dict[str, Any]
 
     if not active_entries:
         return entries, "Off"
+
+    if all(_is_blocking(sched) for sched in active_entries):
+        return entries, "Blocked"
 
     time_pairs = {
         (_format_hhmm(s.start_time), _format_hhmm(s.end_time)) for s in active_entries
@@ -303,9 +315,8 @@ def compute_charging_availability(
             schedule_summary=schedule_summary,
         )
 
+    windows = [each for each in windows if each[1] - each[0] > BLOCKING_WINDOW]
     for start, end in windows:
-        if start <= now_utc and end - start <= BLOCKING_WINDOW:
-            continue
         if start <= now_utc < end:
             reason = (
                 f"Inside active schedule window "
@@ -335,7 +346,11 @@ def compute_charging_availability(
         available_from=None,
         available_to=None,
         source="schedule",
-        reason="Outside active charging schedule",
+        reason=(
+            "Outside active charging schedule"
+            if windows
+            else "Charging is blocked by the schedule"
+        ),
         schedules=schedule_entries,
         schedule_summary=schedule_summary,
     )

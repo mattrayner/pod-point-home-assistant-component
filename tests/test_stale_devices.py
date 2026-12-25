@@ -275,3 +275,15 @@ async def test_other_account_takes_over_a_pod_which_one_has_lost(hass, account):
 
     assert available(hass)
     assert er.async_get(hass).async_get(STATUS).config_entry_id == "other"
+
+
+async def test_tidies_up_when_the_device_was_deleted_by_hand(hass, account):
+    with patch(f"{CLIENT}.async_get_firmware", new=get_outdated_firmware):
+        entry = await set_up(hass)
+        account.pods = [FIRST]
+        await refresh(hass, entry)
+        dr.async_get(hass).async_remove_device(device(hass).id)
+        await refresh(hass, entry, 2)
+
+    assert not firmware_issue(hass)
+    assert firmware_issue(hass, FIRST["ppid"])

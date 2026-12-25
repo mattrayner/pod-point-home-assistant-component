@@ -41,7 +41,7 @@ Platform | Description
 `sensor` (Balance) | Shows the balance on your Pod Point account.
 `sensor` (Charge Mode) | Shows the charge mode your pod is currently in/
 `sensor` (***Boost end time) | Shows the end time for any configured 'charge now' override.
-`sensor` (Charge schedule) | Summary of the pod's charging schedule, such as `Daily 00:30–04:30`, with each day in the `schedules` attribute.
+`sensor` (Charge schedule) | Summary of the pod's charging schedule, such as `Daily 00:30–04:30`, or `Blocked` if it only blocks charging, with each day in the `schedules` attribute.
 `sensor` (Charging available from) | When the current or next charging window starts.
 `sensor` (Charging available to) | When the current or next charging window ends. During a boost, when the boost ends, even if your schedule then carries on.
 `binary_sensor` (Charging available) | Whether the pod will charge now, with a `reason`. Unknown when smart charging is on and has not yet decided.

@@ -323,7 +323,7 @@ async def test_one_balance_and_repair_issue_per_pod(hass, bypass_get_data):
 async def test_rejected_charge_mode(hass, bypass_get_data, method):
     """An unconfirmed change refreshes and raises"""
     coordinator = await subject_with_data(hass)
-    coordinator.async_request_refresh = AsyncMock()
+    coordinator.async_refresh = AsyncMock()
     coordinator.api.async_set_charge_mode_smart = AsyncMock(return_value=False)
     coordinator.api.async_set_charge_mode_manual = AsyncMock(return_value=False)
     switch = PodPointChargeModeSwitch(coordinator, Mock(), 0)
@@ -331,7 +331,7 @@ async def test_rejected_charge_mode(hass, bypass_get_data, method):
     with pytest.raises(HomeAssistantError):
         await getattr(switch, method)()
 
-    coordinator.async_request_refresh.assert_awaited_once()
+    coordinator.async_refresh.assert_awaited_once()
 
 
 async def test_rejected_stop_charge_now(hass):

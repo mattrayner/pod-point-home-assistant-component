@@ -3,10 +3,12 @@
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.util import dt as dt_util
 from podpointclient.charge_override import ChargeOverride
+from podpointclient.errors import ApiConnectionError
 from podpointclient.schedule import Schedule, ScheduleStatus
 import pytest
 from .ha import async_fire_time_changed
@@ -203,3 +205,16 @@ async def test_private_data_is_not_exposed(hass, pod_home):
     assert pod["smart_charging_status"] == "INACTIVE"
     assert len(pod["manual_schedules"]) == 7
     assert "private" not in str(pod)
+
+
+@pytest.mark.parametrize(
+    "request_name", ["async_get_charger_charge_overrides", "async_get_manual_schedules"]
+)
+async def test_setup_waits_for_the_schedule_and_override(hass, pod_home, request_name):
+    """Without them, charging would look available when it is not."""
+    with patch(f"{CLIENT}.{request_name}", side_effect=ApiConnectionError("offline")):
+        entry = await set_up(hass)
+        assert entry.state is ConfigEntryState.SETUP_RETRY
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    assert hass.states.get(AVAILABLE).state == "off"

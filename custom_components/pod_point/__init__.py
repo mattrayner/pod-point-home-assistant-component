@@ -215,6 +215,13 @@ def _async_remove_stale_devices(
             async_remove_from_entry(device_registry, device, entry.entry_id)
             _async_pod_removed(hass, entry, device.name)
 
+    # Its device may have been deleted by hand already
+    removed = {device.name for device in stale}
+    for pod in coordinator.data:
+        if counts.get(f"pod_{pod.id}", 0) >= STALE_REFRESHES:
+            if pod.ppid not in removed:
+                _async_pod_removed(hass, entry, pod.ppid)
+
     # Reload to drop the pod and its entities
     if any(counts[key] >= STALE_REFRESHES for key in missing):
         hass.config_entries.async_schedule_reload(entry.entry_id)

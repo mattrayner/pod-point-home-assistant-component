@@ -277,7 +277,11 @@ def test_window_which_blocks_charging_never_opens():
     info = compute_charging_availability(pod, now=now)
 
     assert info.available is False
-    assert info.available_from == datetime(2026, 12, 24, tzinfo=timezone.utc)
+    # A time to start charging would set off automations every night
+    assert info.available_from is None
+    assert info.available_to is None
+    assert info.schedule_summary == "Blocked"
+    assert info.reason == "Charging is blocked by the schedule"
 
 
 def test_manual_mode_does_not_mention_a_pod_home_control():
