@@ -1,6 +1,6 @@
 """PodPointEntity class"""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 import logging
 from typing import Any, Dict, List
 
@@ -305,10 +305,12 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
         if override is not None and override.active:
             return True
 
-        weekday = dt_util.now().weekday() + 1
+        # A window ends as its last second begins, as it does for the schedule sensors
+        now = dt_util.now()
+        weekday = now.weekday() + 1
 
         # Is yesterday's overnight window still running?
-        if self.__in_overnight_window(schedules, weekday):
+        if self.__in_overnight_window(schedules, now):
             return True
 
         schedule_for_day: Schedule | None = next(
@@ -343,14 +345,17 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
             return int(stringy_int)
 
         start_time = list(map(to_int, schedule_for_day.start_time.split(":")))
-        start_date = dt_util.now().replace(
-            hour=start_time[0], minute=start_time[1], second=start_time[2]
+        start_date = now.replace(
+            hour=start_time[0],
+            minute=start_time[1],
+            second=start_time[2],
+            microsecond=0,
         )
 
         end_time = list(map(to_int, schedule_for_day.end_time.split(":")))
         end_day = schedule_for_day.end_day
-        end_date = dt_util.now().replace(
-            hour=end_time[0], minute=end_time[1], second=end_time[2]
+        end_date = now.replace(
+            hour=end_time[0], minute=end_time[1], second=end_time[2], microsecond=0
         )
         if end_day < weekday:
             # roll into next week
@@ -361,15 +366,15 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
             day_offset = end_day - weekday
             end_date = end_date + timedelta(days=day_offset)
 
-        in_range = start_date <= dt_util.now() <= end_date
+        in_range = start_date <= now < end_date
 
         # Are we within the range for today?
         return in_range
 
     @staticmethod
-    def __in_overnight_window(schedules: List[Schedule], weekday: int) -> bool:
+    def __in_overnight_window(schedules: List[Schedule], now: datetime) -> bool:
         """Is now within an active window which started yesterday and ends later?"""
-        yesterday = (weekday - 2) % 7 + 1
+        yesterday = (now.weekday() - 1) % 7 + 1
         schedule: Schedule | None = next(
             (schedule for schedule in schedules if schedule.start_day == yesterday),
             None,
@@ -387,14 +392,13 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
             return False
 
         hour, minute, second = map(int, schedule.end_time.split(":"))
-        now = dt_util.now()
         # The window started yesterday, so one day of its length has already passed
         days_left = (schedule.end_day - schedule.start_day) % 7 - 1
-        end_date = now.replace(hour=hour, minute=minute, second=second) + timedelta(
-            days=days_left
-        )
+        end_date = now.replace(
+            hour=hour, minute=minute, second=second, microsecond=0
+        ) + timedelta(days=days_left)
 
-        return now <= end_date
+        return now < end_date
 
     @property
     def charges_loaded(self) -> bool:

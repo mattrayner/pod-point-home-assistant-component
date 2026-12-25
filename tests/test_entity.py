@@ -408,6 +408,9 @@ def week(start_time, end_time, day_offset, is_active=True):
         (datetime(2026, 12, 6, 23, 30), True),
         # Midweek
         (datetime(2026, 12, 9, 3, 0), True),
+        (datetime(2026, 12, 9, 6, 59, 59, 999999), True),
+        # Entities are updated just after a window ends, not exactly as it does
+        (datetime(2026, 12, 9, 7, 0, 0, 500000), False),
         (datetime(2026, 12, 9, 7, 0, 1), False),
     ],
 )
@@ -415,6 +418,24 @@ async def test_charging_allowed_overnight(hass, bypass_get_data, now, allowed):
     """The previous day's overnight window carries into today"""
     entity: PodPointEntity = await setup_entity(hass)
     entity.pod.charge_schedules = week("23:00:00", "07:00:00", 1)
+
+    with patch("custom_components.pod_point.entity.dt_util.now", return_value=now):
+        assert allowed is entity.charging_allowed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "now,allowed",
+    [
+        (datetime(2026, 12, 9, 0, 59, 59, 500000), False),
+        (datetime(2026, 12, 9, 1, 0, 0, 500000), True),
+        (datetime(2026, 12, 9, 4, 59, 59, 500000), True),
+        (datetime(2026, 12, 9, 5, 0, 0, 500000), False),
+    ],
+)
+async def test_charging_allowed_same_day(hass, bypass_get_data, now, allowed):
+    entity: PodPointEntity = await setup_entity(hass)
+    entity.pod.charge_schedules = week("01:00:00", "05:00:00", 0)
 
     with patch("custom_components.pod_point.entity.dt_util.now", return_value=now):
         assert allowed is entity.charging_allowed

@@ -125,6 +125,7 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
         self._charges_fetched = False
         # Old charges which never ended, so are no longer paged back to
         self._stale_open_ids: Set[int | None] = set()
+        self._full_history_at: datetime | None = None
         # Set by each successful poll, until absences have been counted for it
         self.uncounted_response = False
         self._newest_charge_id: int | None = None  # From any location, to page back to
@@ -525,14 +526,20 @@ Updated Charges: %s\nCombined Charges: %s",
         latest_by_pod: Dict[int | None, Charge] = {}
         for charge in self.home_charges:
             latest_by_pod.setdefault(charge.pod.id, charge)
-        wanted_ids = {self._newest_charge_id} | {
+        open_ids = {
             charge.id
             for unit_id, charge in latest_by_pod.items()
-            if unit_id in unit_ids
-            and charge.ends_at is None
-            and charge.id is not None
-            and charge.id not in self._stale_open_ids
+            if unit_id in unit_ids and charge.ends_at is None and charge.id is not None
         }
+        wanted_ids = {self._newest_charge_id} | (open_ids - self._stale_open_ids)
+
+        # One taken to be stuck may only be a long charge, so check on it once a day
+        now = datetime.now(timezone.utc)
+        if open_ids & self._stale_open_ids and (
+            self._full_history_at is None
+            or now - self._full_history_at >= timedelta(days=1)
+        ):
+            all_charges = True
 
         page = 1
         while not all_charges and wanted_ids:
@@ -562,8 +569,9 @@ Updated Charges: %s\nCombined Charges: %s",
         # As with the home charges, an empty response does not replace what we have
         if all_charges and charges:
             self._fetched_charges = {}
+            self._full_history_at = now
             # An old charge still open with a page of newer ones is taken to be stuck
-            old = datetime.now(timezone.utc) - timedelta(days=7)
+            old = now - timedelta(days=7)
             self._stale_open_ids = {
                 charge.id
                 for charge in charges[self.charges_perpage_update :]

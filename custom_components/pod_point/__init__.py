@@ -218,7 +218,11 @@ async def async_remove_config_entry_device(
     hass: HomeAssistant, entry: PodPointConfigEntry, device: dr.DeviceEntry
 ) -> bool:
     """Let users delete a device which is no longer on the account."""
-    coordinator = entry.runtime_data
+    # Without a response from Pod Point, there is no telling what is on the account
+    coordinator = getattr(entry, "runtime_data", None)
+    if coordinator is None:
+        return False
+
     if _is_current_device(device, coordinator.present_pods):
         return False
 

@@ -2,6 +2,7 @@
 
 from unittest.mock import patch
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from podpointclient.errors import ApiConnectionError
 from podpointclient.factories import FirmwareFactory, PodFactory
@@ -173,6 +174,15 @@ async def test_pod_without_a_device_is_dropped(hass, account):
     await refresh(hass, entry, 3)
 
     assert len(entry.runtime_data.data) == 1
+
+
+async def test_device_is_kept_while_nothing_is_known(hass, account):
+    entry = await set_up(hass)
+    account.error = ApiConnectionError("offline")
+    await hass.config_entries.async_reload(entry.entry_id)
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+
+    assert not await async_remove_config_entry_device(hass, entry, device(hass))
 
 
 async def test_manually_deleted_pod_is_recreated_on_return(hass, account):

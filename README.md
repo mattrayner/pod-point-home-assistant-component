@@ -184,7 +184,8 @@ pending | Pending | An action has been requested (disable charging, charge now, 
 out-of-service | Out of service | This pod is not in service. Reach out to Pod Point for more information.
 waiting-for-schedule | Waiting for schedule | Pod charging is currently blocked by schedule. Connecting your vehicle will *not* begin charging.
 connected-waiting-for-schedule | Connected but waiting for schedule | Pod is connected to an EV but schedule is preventing charging
-charge-override | Charging now (schedule override) | 'Charge now' has been used to override your pods schedule and start a charging session now.
+
+To tell when `Charge now` is being used, check whether the charge mode sensor is `Override`.
 
 ## Charge Modes
 
@@ -192,10 +193,10 @@ Charge modes can be one of the following values, their meanings can be found bel
 
 mode | description
 ---|---
-smart | This is your pods 'default' option, charging will follow your schedule, along with other smart functionality including randomly offsetting start and end times to help prevent grid shock.
-override | Your pod is in 'smart' mode, but you have set an override (a time period where your pod will ignore the schedule and charge). This is designed to be used when you need to charge ourside your normal schedule, and dont want to modify the underlying schedule.
-manual | This mode means your pod is not set to a schedule, and does not follow the offsets for start and end times, when you plug it in, it will charge.
-scheduled | Pod Home chargers only. Smart charging is off, and your pod charges during its schedule.
+Smart | This is your pods 'default' option, charging will follow your schedule, along with other smart functionality including randomly offsetting start and end times to help prevent grid shock.
+Override | Your pod is in 'smart' mode, but you have set an override (a time period where your pod will ignore the schedule and charge). This is designed to be used when you need to charge ourside your normal schedule, and dont want to modify the underlying schedule.
+Manual | This mode means your pod is not set to a schedule, and does not follow the offsets for start and end times, when you plug it in, it will charge.
+Scheduled | Pod Home chargers only. Smart charging is off, and your pod charges during its schedule.
 
 ## Energy sensors
 
@@ -418,7 +419,7 @@ Pod Point home chargers which appear in your Pod Point account, including Solo (
 
 ## How data is updated
 
-This is a cloud integration: it polls the Pod Point servers (every 5 minutes) for your account, pods, connection status and recent charges. Firmware information is checked every fifth update. Changes made by actions can take up to 10 minutes to be acknowledged by the pod.
+This is a cloud integration: it polls the Pod Point servers (every 5 minutes) for your pods, connection status and recent charges. Your account, including the balance, and firmware information are checked every fifth update. Changes made by actions can take up to 10 minutes to be acknowledged by the pod.
 
 The Signal Strength and Last Message Received sensors are disabled by default on new installations. Enable them from the device page.
 
