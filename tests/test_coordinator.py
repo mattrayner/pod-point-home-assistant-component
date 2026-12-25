@@ -13,7 +13,7 @@ from podpointclient.factories import FirmwareFactory, PodFactory, UserFactory
 from podpointclient.pod import Pod
 from podpointclient.user import User
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from .ha import MockConfigEntry
 
 from custom_components.pod_point import async_setup_entry
 from custom_components.pod_point.const import DOMAIN
@@ -57,6 +57,7 @@ async def subject_with_data(hass) -> PodPointDataUpdateCoordinator:
     coordinator.data = pods
     coordinator.user = user
     coordinator.online = True
+    coordinator.charges_loaded = True
     return coordinator
 
 

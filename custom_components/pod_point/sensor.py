@@ -1,6 +1,6 @@
 """Sensor platform for pod_point."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 import logging
 from typing import Any, Dict
 
@@ -10,12 +10,12 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import (
-    SIGNAL_STRENGTH_DECIBELS,
+    SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
     EntityCategory,
     UnitOfEnergy,
     UnitOfTime,
 )
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from podpointclient.charge_mode import ChargeMode
@@ -92,10 +92,39 @@ async def async_setup_entry(
         sensors.append(available_to)
 
     # The balance belongs to the account, so there is only one however many pods
-    if coordinator.data and coordinator.user and coordinator.user.account:
+    if coordinator.user and coordinator.user.account:
         sensors.append(PodPointAccountBalanceEntity(coordinator, entry))
+    else:
+        _async_add_balance_later(coordinator, entry, async_add_devices)
 
     async_add_devices(sensors)
+
+
+@callback
+def _async_add_balance_later(
+    coordinator: PodPointDataUpdateCoordinator,
+    entry: PodPointConfigEntry,
+    async_add_devices: AddEntitiesCallback,
+) -> None:
+    """Add the balance once the account, which could not be fetched, has been."""
+
+    unsubscribe: list[CALLBACK_TYPE] = []
+
+    # Called once the balance is added, and again on unload. Home Assistant's own
+    # remover raises the second time
+    @callback
+    def remove_listener() -> None:
+        while unsubscribe:
+            unsubscribe.pop()()
+
+    @callback
+    def add_balance() -> None:
+        if coordinator.user and coordinator.user.account:
+            remove_listener()
+            async_add_devices([PodPointAccountBalanceEntity(coordinator, entry)])
+
+    unsubscribe.append(coordinator.async_add_listener(add_balance))
+    entry.async_on_unload(remove_listener)
 
 
 class PodPointSensor(
@@ -150,7 +179,8 @@ class PodPointChargeTimeSensor(
     _attr_translation_key = "completed_charge_time"
     _attr_device_class = SensorDeviceClass.DURATION
     _attr_native_unit_of_measurement = UnitOfTime.SECONDS
-    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    # As with the total energy, not TOTAL_INCREASING
+    _attr_state_class = SensorStateClass.TOTAL
 
     @property
     def unique_id(self) -> str:
@@ -158,15 +188,22 @@ class PodPointChargeTimeSensor(
 
     @property
     def extra_state_attributes(self) -> Dict[str, Any]:
+        seconds = self.native_value
+        if seconds is None:
+            return {"raw": None, "formatted": None, "long": None}
+
         return {
-            "raw": self.pod.total_charge_seconds,
-            "formatted": str(timedelta(seconds=self.pod.total_charge_seconds)),
-            "long": self._td_format(timedelta(seconds=self.pod.total_charge_seconds)),
+            "raw": seconds,
+            "formatted": str(timedelta(seconds=seconds)),
+            "long": self._td_format(timedelta(seconds=seconds)),
         }
 
     @property
-    def native_value(self) -> int:
+    def native_value(self) -> int | None:
         """Return the native value of the sensor."""
+        if not self.charges_loaded:
+            return None
+
         return self.pod.total_charge_seconds
 
     @property
@@ -184,6 +221,7 @@ class PodPointSignalStrengthSensor(
     _attr_has_entity_name = True
     _attr_entity_registry_enabled_default = False
     _attr_device_class = SensorDeviceClass.SIGNAL_STRENGTH
+    _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(
@@ -223,14 +261,14 @@ class PodPointSignalStrengthSensor(
         return self.extra_attrs
 
     @property
-    def native_value(self) -> int:
+    def native_value(self) -> int | None:
         """Return the native value of the sensor."""
-        value: int = self.extra_state_attributes["signal_strength"]
+        value: int | None = self.extra_state_attributes["signal_strength"]
         return value
 
     @property
     def native_unit_of_measurement(self) -> str:
-        return SIGNAL_STRENGTH_DECIBELS
+        return SIGNAL_STRENGTH_DECIBELS_MILLIWATT
 
     @property
     def entity_picture(self) -> str | None:
@@ -243,19 +281,13 @@ class PodPointSignalStrengthSensor(
 
         return status.evses[0].connectivity_state
 
-    def __signal_strength(self) -> int:
+    def __signal_strength(self) -> int | None:
         state = self.__connectivity_state()
-        if state is None or state.signal_strength is None:
-            return 0
+        return None if state is None else state.signal_strength
 
-        return state.signal_strength
-
-    def __connection_quality(self) -> int:
+    def __connection_quality(self) -> int | None:
         state = self.__connectivity_state()
-        if state is None or state.connection_quality is None:
-            return 0
-
-        return state.connection_quality
+        return None if state is None else state.connection_quality
 
 
 class PodPointLastMessageReceivedSensor(
@@ -321,7 +353,8 @@ class PodPointTotalEnergySensor(PodPointSensor):
     _attr_has_entity_name = True
     _attr_device_class = SensorDeviceClass.ENERGY
     _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
-    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    # Not TOTAL_INCREASING, which would count a recovery from a low value as new energy
+    _attr_state_class = SensorStateClass.TOTAL
 
     def __init__(
         self,
@@ -330,7 +363,7 @@ class PodPointTotalEnergySensor(PodPointSensor):
         idx: int,
     ) -> None:
         super().__init__(coordinator, config_entry=config_entry, idx=idx)
-        self.previous_total = self.pod.total_kwh
+        self.previous_total = self.pod.total_kwh if self.charges_loaded else None
         self.total_kwh_diff = self.previous_total
 
     @callback
@@ -342,16 +375,20 @@ class PodPointTotalEnergySensor(PodPointSensor):
     def __update_attrs(self) -> None:
         pod: Pod = self.pod
 
-        new_total = self.pod.total_kwh
-        self.total_kwh_diff = new_total - self.previous_total
-        self.previous_total = new_total
+        new_total = self.pod.total_kwh if self.charges_loaded else None
+        if new_total is None:
+            self.total_kwh_diff = None
+        else:
+            previous = self.previous_total
+            self.total_kwh_diff = 0.0 if previous is None else new_total - previous
+            self.previous_total = new_total
 
         attrs = {
             "attribution": ATTRIBUTION,
             "id": pod.id,
             "integration": DOMAIN,
             "suggested_area": "Outside",
-            "total_kwh": pod.total_kwh,
+            "total_kwh": new_total,
             "total_kwh_difference": self.total_kwh_diff,
             "current_kwh": pod.current_kwh,
         }
@@ -368,7 +405,10 @@ class PodPointTotalEnergySensor(PodPointSensor):
         return f"{super().unique_id}_total_energy"
 
     @property
-    def native_value(self) -> float:
+    def native_value(self) -> float | None:
+        if not self.charges_loaded:
+            return None
+
         return self.pod.total_kwh
 
     @property
@@ -393,13 +433,17 @@ class PodPointCurrentEnergySensor(PodPointTotalEnergySensor):
         return f"{super().unique_id}_current_charge_energy"
 
     @property
-    def native_value(self) -> float:
+    def native_value(self) -> float | None:
+        if not self.charges_loaded:
+            return None
+
         return self.pod.current_kwh
 
     @property
     def last_reset(self) -> datetime | None:
+        # A time which moves on every update would start a new cycle each time
         if len(self.pod.charges) <= 0:
-            return datetime.now(tz=timezone.utc)
+            return None
 
         # Get the most recent charge
         charge = self.pod.charges[0]
@@ -492,14 +536,27 @@ class PodPointChargeOverrideEntity(
 class PodPointCostEntity(PodPointEntity):
     """A cost, in the currency of the account."""
 
+    _last_currency: str | None = None
+    _account_loaded = False
+
+    @property
+    def account_loaded(self) -> bool:
+        """Has the account been loaded? Until then the currency is only a guess."""
+        user = self.coordinator.user
+        if user and user.account:
+            self._account_loaded = True
+
+        return self._account_loaded
+
     @property
     def currency(self) -> str:
         """Which currency type are we returning?"""
         user = self.coordinator.user
         if user and user.account and user.account.currency:
-            return str(user.account.currency)
+            self._last_currency = str(user.account.currency)
 
-        return self.coordinator.hass.config.currency
+        # A response without the user must not change the unit
+        return self._last_currency or self.coordinator.hass.config.currency
 
 
 class PodPointTotalCostSensor(
@@ -511,6 +568,7 @@ class PodPointTotalCostSensor(
     _attr_has_entity_name = True
     _attr_translation_key = "total_cost"
     _attr_device_class = SensorDeviceClass.MONETARY
+    _attr_state_class = SensorStateClass.TOTAL
 
     @property
     def unique_id(self) -> str:
@@ -518,19 +576,22 @@ class PodPointTotalCostSensor(
 
     @property
     def extra_state_attributes(self) -> Dict[str, Any]:
-        cost_as_pounds = self.pod.total_cost / 100
+        raw = self.pod.total_cost if self.charges_loaded else None
+        cost_as_pounds = None if raw is None or not self.account_loaded else raw / 100
 
         return {
-            "raw": self.pod.total_cost,
+            "raw": raw,
             "amount": cost_as_pounds,
             "currency": self.currency,
-            "formatted": f"{cost_as_pounds} {self.currency}",
+            "formatted": (
+                None if cost_as_pounds is None else f"{cost_as_pounds} {self.currency}"
+            ),
         }
 
     @property
-    def native_value(self) -> float:
+    def native_value(self) -> float | None:
         """Return the native value of the sensor."""
-        value: float = self.extra_state_attributes["amount"]
+        value: float | None = self.extra_state_attributes["amount"]
         return value
 
     @property
@@ -560,25 +621,22 @@ class PodPointLastCompleteChargeCostSensor(
 
     @property
     def extra_state_attributes(self) -> Dict[str, Any]:
-        raw = 0
-        cost_as_pounds = 0.0
-
-        last_charge_cost: int | None = getattr(self.pod, "last_charge_cost", None)
-        if last_charge_cost is not None:
-            raw = last_charge_cost
-            cost_as_pounds = raw / 100
+        raw: int | None = getattr(self.pod, "last_charge_cost", None)
+        cost_as_pounds = None if raw is None or not self.account_loaded else raw / 100
 
         return {
             "raw": raw,
             "amount": cost_as_pounds,
             "currency": self.currency,
-            "formatted": f"{cost_as_pounds} {self.currency}",
+            "formatted": (
+                None if cost_as_pounds is None else f"{cost_as_pounds} {self.currency}"
+            ),
         }
 
     @property
-    def native_value(self) -> float:
+    def native_value(self) -> float | None:
         """Return the native value of the sensor."""
-        value: float = self.extra_state_attributes["amount"]
+        value: float | None = self.extra_state_attributes["amount"]
         return value
 
     @property
@@ -601,6 +659,7 @@ class PodPointAccountBalanceEntity(
     _attr_has_entity_name = True
     _attr_device_class = SensorDeviceClass.MONETARY
     _attr_available = False
+    _unrecorded_attributes = frozenset({"preferences"})
 
     def __init__(
         self,
@@ -671,8 +730,8 @@ class PodPointAccountBalanceEntity(
 
         raw_balance = self.user.account.balance
 
-        if raw_balance is None or raw_balance <= 0:
-            return 0.0
+        if raw_balance is None:
+            return None
 
         return raw_balance / 100
 

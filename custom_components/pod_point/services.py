@@ -1,6 +1,5 @@
 """Services for the Pod Point integration."""
 
-from datetime import datetime, timezone
 import logging
 from typing import List
 
@@ -210,14 +209,19 @@ async def handle_charge_now(
             translation_domain=DOMAIN, translation_key="no_duration"
         )
 
-    await coordinator.async_send_command(
+    override = await coordinator.async_send_command(
         api.async_set_charge_override(
             pod=pod, hours=hours, minutes=minutes, seconds=seconds
         )
     )
 
-    coordinator.last_message_at = datetime.now(timezone.utc)
-    await coordinator.async_request_refresh()
+    # Refresh even if unconfirmed, as the change may still have been made
+    await coordinator.async_command_sent(pod)
+
+    if override is None:
+        raise PodPointServiceException(
+            translation_domain=DOMAIN, translation_key="charge_now_unconfirmed"
+        )
 
 
 async def handle_stop_charge_now(
@@ -234,5 +238,4 @@ async def handle_stop_charge_now(
             translation_domain=DOMAIN, translation_key="command_rejected"
         )
 
-    coordinator.last_message_at = datetime.now(timezone.utc)
-    await coordinator.async_request_refresh()
+    await coordinator.async_command_sent(pod)

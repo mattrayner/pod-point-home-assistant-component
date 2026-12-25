@@ -6,7 +6,7 @@ from unittest.mock import patch
 from podpointclient.pod import Pod
 import pytest
 import yaml
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from .ha import MockConfigEntry
 
 from custom_components.pod_point.const import DOMAIN, SERVICE_CHARGE_NOW
 from custom_components.pod_point.services import PodPointServiceException

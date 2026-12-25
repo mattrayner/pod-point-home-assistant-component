@@ -13,7 +13,7 @@ from podpointclient.factories import ChargeFactory, FirmwareFactory, PodFactory
 from podpointclient.pod import Firmware
 from podpointclient.schedule import Schedule, ScheduleStatus
 import pytest
-from pytest_homeassistant_custom_component.common import (
+from .ha import (
     MockConfigEntry,
     async_fire_time_changed,
 )
@@ -129,7 +129,7 @@ async def test_signal_strength_without_evses(hass, bypass_get_data):
     coordinator = await subject_with_data(hass)
     coordinator.data[0].connectivity_status = Mock(evses=[])
 
-    assert PodPointSignalStrengthSensor(coordinator, Mock(), 0).native_value == 0
+    assert PodPointSignalStrengthSensor(coordinator, Mock(), 0).native_value is None
 
 
 async def test_update_entity_without_firmware(hass, bypass_get_data):
@@ -213,11 +213,10 @@ async def test_incremental_fetch_keeps_history(hass, bypass_get_data, newest_is_
 
 async def test_incremental_fetch_reaches_open_charge(hass, bypass_get_data):
     """Paging continues until an in progress charge has been updated"""
-    other_pod = charge(1, ended=False)
-    other_pod.pod.id = 1
-    coordinator = await refreshed(hass, [charge(3), charge(2), other_pod])
+    history = [charge(3, home=False), charge(2, home=False), charge(1, ended=False)]
+    coordinator = await refreshed(hass, history)
     coordinator.api.async_get_charges = AsyncMock(
-        side_effect=[[charge(3)], [charge(2)], [charge(1)]]
+        side_effect=[[charge(3, home=False)], [charge(2, home=False)], [charge(1)]]
     )
 
     await coordinator.async_refresh()

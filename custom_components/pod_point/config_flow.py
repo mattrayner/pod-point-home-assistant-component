@@ -109,7 +109,8 @@ class PodPointFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             self._errors["base"] = "cannot_connect"
             return await self._show_config_form(email)
         except AuthError:
-            valid = False
+            self._errors["base"] = "auth"
+            return await self._show_config_form(email)
         except SessionError:
             self._errors["base"] = "session"
             return await self._show_config_form(email)
@@ -119,8 +120,9 @@ class PodPointFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             self._errors["base"] = "unknown"
             return await self._show_config_form(email)
 
+        # The credentials work, but there is nothing to set up
         if not valid:
-            self._errors["base"] = "auth"
+            self._errors["base"] = "no_pods"
             return await self._show_config_form(email)
 
         return await self._async_finish_login(client)

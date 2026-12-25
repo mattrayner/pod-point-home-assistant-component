@@ -95,6 +95,24 @@ def _pod_attributes(pod: Pod) -> Dict[str, Any]:
 class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
     """Pod Point Entity"""
 
+    # Bulky or constantly changing, so kept out of the recorder's history
+    _unrecorded_attributes = frozenset(
+        {
+            "charge_override",
+            "charge_schedules",
+            "connectivity_status",
+            "firmware",
+            "last_contact_at",
+            "last_message_at",
+            "last_message_received",
+            "model",
+            "price",
+            "schedules",
+            "statuses",
+            "unit_connectors",
+        }
+    )
+
     def __init__(
         self,
         coordinator: PodPointDataUpdateCoordinator,
@@ -126,6 +144,12 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
 
         attrs.update(_pod_attributes(pod))
 
+        # The lifetime totals are unknown, not zero, until the history is loaded
+        if not self.charges_loaded:
+            for key in ("total_kwh", "total_charge_seconds", "total_cost"):
+                if key in attrs:
+                    attrs[key] = None
+
         state = None
         for status in pod.statuses:
             state = self.compare_state(state, status.key_name)
@@ -155,10 +179,11 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
         should_be_suspended_evse = is_charging_state and (
             pod.charging_state == ATTR_STATE_SUSPENDED_EVSE
         )
+        command_sent_at = self.coordinator.command_sent_at.get(pod.id)
         should_be_pending = (
-            self.coordinator.last_message_at is not None
+            command_sent_at is not None
             and self.pod.last_message_at is not None
-            and self.coordinator.last_message_at > self.pod.last_message_at
+            and command_sent_at > self.pod.last_message_at
         )
 
         if should_be_waiting_state:
@@ -370,6 +395,11 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
         )
 
         return now <= end_date
+
+    @property
+    def charges_loaded(self) -> bool:
+        """Has the charge history, which totals are made from, been loaded?"""
+        return self.coordinator.charges_loaded
 
     @property
     def unit_id(self) -> int | None:

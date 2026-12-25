@@ -23,7 +23,7 @@ from podpointclient.charge_mode import ChargeMode
 from podpointclient.pod import Pod
 from podpointclient.schedule import Schedule, ScheduleStatus
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from .ha import MockConfigEntry
 import pytz
 
 from custom_components.pod_point import async_setup_entry
@@ -349,7 +349,7 @@ async def test_pod_point_entity(hass, bypass_get_data):
     assert entity.state == "out-of-service"
 
     # Test pending status
-    entity.coordinator.last_message_at = datetime.now(tz=pytz.utc)
+    entity.coordinator.command_sent_at[entity.pod.id] = datetime.now(tz=pytz.utc)
     entity.pod.last_message_at = datetime.now(tz=pytz.utc) - timedelta(minutes=5)
     entity._PodPointEntity__update_attrs()
     assert entity.state == "pending"

@@ -16,7 +16,7 @@ from podpointclient.errors import (
     MfaRequired,
     SessionError,
 )
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from .ha import MockConfigEntry
 
 from custom_components.pod_point.const import (
     BINARY_SENSOR,
@@ -234,7 +234,7 @@ async def test_dhcp_login_error(hass: HomeAssistant, bypass_get_data) -> None:
             result["flow_id"],
             MOCK_CONFIG,
         )
-        assert result["errors"] == {"base": "auth"}
+        assert result["errors"] == {"base": "no_pods"}
 
 
 @pytest.mark.parametrize("reauth", [False, True])

@@ -2,10 +2,16 @@
 
 from unittest.mock import patch
 
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant import config_entries
+from homeassistant.helpers import (
+    area_registry as ar,
+    device_registry as dr,
+    entity_registry as er,
+    label_registry as lr,
+)
 from podpointclient.factories import FirmwareFactory, PodFactory
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from .ha import MockConfigEntry
 
 from custom_components.pod_point import async_remove_config_entry_device
 from custom_components.pod_point.const import DOMAIN
@@ -28,6 +34,9 @@ def add_entry(hass):
 
 def add_device(hass, identifier, name=PPID, **changes):
     registry = dr.async_get(hass)
+    # Home Assistant only allows areas which exist
+    if area := changes.get("area_id"):
+        ar.async_get(hass).async_get_or_create(area)
     # Created under a placeholder, so registering does not merge or strip devices
     device = registry.async_get_or_create(
         config_entry_id="test", identifiers={(DOMAIN, "new")}, name=name
@@ -71,6 +80,35 @@ def build_pod(number=1, serial=None):
 async def set_up(hass, entry):
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
+
+
+def leave_dangling(hass, device, **changes):
+    """Refer to things which do not exist, as older releases allowed"""
+    check = "homeassistant.helpers.device_registry._validate_area_and_labels"
+    # Not every supported release has the check
+    with patch(check, create=True):
+        dr.async_get(hass).async_update_device(device.id, **changes)
+
+
+@pytest.mark.parametrize("other_area", [None, "garage"])
+async def test_deleted_areas_and_labels_are_not_copied(
+    hass, bypass_get_data, other_area
+):
+    entry = add_entry(hass)
+    add_device(hass, SERIAL)
+    stale = add_device(hass, None)
+    add_entity(hass, stale, f"{PREFIX}_status")
+    leave_dangling(hass, stale, area_id="deleted", labels={"deleted"})
+    label = lr.async_get(hass).async_create("Charger").label_id
+    other = add_device(hass, PPID, area_id=other_area)
+    leave_dangling(hass, other, labels={"deleted", label})
+
+    await set_up(hass, entry)
+
+    assert entry.state is config_entries.ConfigEntryState.LOADED
+    [device] = devices(hass)
+    assert device.area_id == other_area
+    assert device.labels == {label}
 
 
 @pytest.mark.parametrize("old", [None, PPID, SERIAL])

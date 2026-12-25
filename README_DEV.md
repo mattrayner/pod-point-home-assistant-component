@@ -1,5 +1,7 @@
 ## Setup
 
+Python 3.14.2 or newer is needed, which the devcontainer provides.
+
 * Run in devcontainer and open devcpntainer terminal, running:
     * Setup project: `make setup`
     * Test project: `make test`

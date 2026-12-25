@@ -3,10 +3,14 @@
 from unittest.mock import patch
 
 from homeassistant import config_entries
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import (
+    area_registry as ar,
+    device_registry as dr,
+    entity_registry as er,
+)
 from podpointclient.factories import PodFactory
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from .ha import MockConfigEntry
 
 from custom_components.pod_point.const import CONF_EMAIL, DOMAIN
 
@@ -46,6 +50,8 @@ def accounts_fixture(bypass_get_data):
 def add_shared_device(hass, name):
     """Two entries, and one device with no identifier which both are linked to"""
     registry = dr.async_get(hass)
+    # Home Assistant only allows areas which exist
+    ar.async_get(hass).async_create("garage")
     for key in PODS:
         MockConfigEntry(
             domain=DOMAIN,

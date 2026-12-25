@@ -14,17 +14,16 @@
 >
 > Leave your home charger on the first account, and do not add the second account to Home Assistant.
 
+<!-- ha-marketplace:exclude-start -->
 [![GitHub Release][releases-shield]][releases]
 [![GitHub Activity][commits-shield]][commits]
 [![License][license-shield]](LICENSE)
-
-<!-- ha-marketplace:exclude-start -->
 [![hacs][hacsbadge]][hacs]
-<!-- ha-marketplace:exclude-end -->
 ![Project Maintenance][maintenance-shield]
 [![BuyMeCoffee][buymecoffeebadge]][buymecoffee]
 
 [![Community Forum][forum-shield]][forum]
+<!-- ha-marketplace:exclude-end -->
 
 _Unofficial component to integrate with [Pod Point][pod_point_web] Solo/Solo 3 charging points._
 
@@ -145,7 +144,7 @@ Once you have installed the component (restart Home Assistant first if you insta
 
 ### Auto-discovered Pods
 
-Pods are auto-discovered based on their DHCP host and client MAC address. Any device who's host starts with 'podpoint-*' whilst having a MAC address assigned to Espressif will trigger the auto-discovery feature.
+Pods are auto-discovered from the host name they send over DHCP. Any device whose host name starts with `podpoint-` triggers discovery.
 
 ## Pod Home chargers
 
@@ -161,11 +160,11 @@ The charging available sensors update as each window starts and ends, using the 
 
 Turning the switch off enables a charging schedule on your pod, and turning it on disables that schedule. A schedule is the window during which charging **is** allowed.
 
-The start and end times of your pod's first existing schedule (including overnight windows such as 23:00 to 07:00) are kept, and applied to all seven days. This means:
+If your pod has one schedule for each of the seven days, each day keeps its own start and end times (including overnight windows such as 23:00 to 07:00). Otherwise the times of the first schedule are applied to all seven days. This means:
 
-* Turning the switch off only blocks charging **outside** that window. During the window charging is still allowed, and the switch will show as on again.
+* Turning the switch off only blocks charging **outside** the scheduled window. During the window charging is still allowed, and the switch will show as on again.
 * If your pod has no schedule times, a window of 00:00:00 to 00:00:01 is used, which blocks charging for all but one second a day.
-* Different times on different days are replaced by those of the first schedule.
+* Without a schedule for every day, different times on different days are replaced by those of the first schedule.
 
 To block charging at all times, change the schedule times in the Pod Point app, or check them before relying on the switch in an automation.
 
@@ -202,7 +201,9 @@ scheduled | Pod Home chargers only. Smart charging is off, and your pod charges 
 
 We populate two energy sensors for each pod connected to your account. These are for the *total* energy you have charged on a given pod and the *current* energy if you are connected and have a charge session ongoing.
 
-If you want to add Pod Point stats to the built in energy dashboard, you should add the `Current session energy` sensor as a device. This sensor reports when the value is reset and should allow you to track the energy usage of your pod.
+For the built-in energy dashboard, add the `Total energy` sensor as a device. Add only one of the two energy sensors, or the same energy is counted twice.
+
+`Total energy`, `Current session energy`, `Total cost` and `Total charging time` show as unknown until the charge history has been loaded from Pod Point.
 
 > *Note:* The Pod Point APIs perform some rounding on the kWh values returned meaning they may be sightly lower than the true energy consumed. We are unable to address this within the component.
 
@@ -212,6 +213,8 @@ In order to provide the `Total Cost` and `Last Completed Charge Cost` sensors, w
 
 * Energy use for each charge is rounded by Pod Point (see [Energy sensors](#energy-sensors) above) and energy costs are calculated on this rounded value.
 * Costs are shown in your Pod Point account's currency, or your Home Assistant currency if the account has none. Values are not converted.
+* Costs are unknown until your account has been loaded from Pod Point, as the currency is not known before then.
+* `Last Completed Charge Cost` is unknown when Pod Point give no cost for that charge.
 * You must set an accurate kWh cost within the Pod Point app (and keep this up to date if your provider/cost per kWh changes
 
 > Given the above rounding, in my opinion the cost values should be used as a guide rather than taken as gospel
@@ -237,6 +240,8 @@ Solo Tethered | /api/pod_point/static/2c.png
 Solo 3 Universal | /api/pod_point/static/uc-03.png
 Solo 3 Tethered | /api/pod_point/static/2c-03.png
 Solo 3S Universal | /api/pod_point/static/uc-05.png
+
+The images are PNG files. The `.jpg` copies were removed in 4.0.0, so change any card which uses one.
 
 #### Which pod do I have?
 
@@ -310,6 +315,7 @@ If your password changes, Home Assistant asks you to re-authenticate. You can al
 Option | Default | Description
 ---|---|---
 Cable status / sensors / charging switches / firmware sensor | On | Turn each group of entities on or off.
+Basic charging mode selector | On | Turn the **Basic charging mode** selector, for Pod Home chargers, on or off.
 Enable verbose HTTP logging | Off | Writes Pod Point responses to the debug log. **These include personal details such as your name, address and location**, so remove them before sharing a log.
 
 ## Entity names
@@ -338,6 +344,12 @@ The **Charging allowed** switch is replaced by the **Basic charging mode** selec
 **Charge mode** can be `Scheduled` | Pod Home chargers with smart charging off and no override | They previously showed `Manual`, even when following a schedule
 `firmware.serial_number` and the `uid` of each of the `charge_schedules` are no longer attributes | Everyone | They identify your charger, and any Home Assistant user could read them
 Some entities have clearer names | Everyone | Existing installs keep their entity IDs. New installs get [different ones](#entity-names)
+Values which Pod Point have not given are unknown instead of 0: signal strength, last completed charge cost and balance. A negative balance is shown as it is | Everyone | A 0 looked like a real value
+`Total energy`, `Current session energy`, `Total cost` and `Total charging time` are unknown until the charge history has been loaded | Everyone | A partial total would be recorded as a real one
+Signal strength is in dBm instead of dB, and has long-term statistics | Anyone who enabled the sensor | dBm is the unit of the value Pod Point give
+`Total cost` has long-term statistics | Everyone | So that its history is kept
+The `.jpg` pod images are removed | Cards which use them | The `.png` images replace them
+`Current session energy` no longer reports a new reset time on every update before your first charge | Everyone | Each update started a new cycle in the statistics
 
 ### How to migrate
 
@@ -370,6 +382,12 @@ Some entities have clearer names | Everyone | Existing installs keep their entit
 5. Delete the old **Charging allowed** switch, which will be unavailable, from **Settings** > **Devices & services** > **Entities**.
 
 Other chargers keep the **Charging allowed** switch, so only steps 1 and 4 apply.
+
+Also check any templates or automations which treat a signal strength, cost or balance of 0 as unknown, and change any `.jpg` pod image to `.png`.
+
+### Energy dashboard
+
+If your energy dashboard uses `Current session energy`, you can keep it. `Total energy` is now recommended for new setups. Never add both, or the same energy is counted twice. If you swap, the dashboard shows the history of the new sensor in place of the old one.
 
 ### If your charger becomes unavailable
 
@@ -458,10 +476,11 @@ Sign in fails with a two-factor authentication message | See the notice at the t
 Entities are unavailable | Pod Point could not be reached, or left the pod out of its latest response. The integration retries every 5 minutes, or you can [refresh it yourself](#if-your-charger-becomes-unavailable). Check the Pod Point app and your logs.
 Cable connected is unavailable | The pod reports that it is not online. Check its Wi-Fi connection.
 A pod shows "Pending" | The pod has not yet acknowledged a change. Wait up to 10 minutes and check its Wi-Fi connection.
+Sign in says there are no pods on the account | The email address and password work, but the account has no charger. Sign in with the account your home charger is on.
 Charging allowed switch is unavailable | The pod is in manual mode or has a charge override, so a schedule has no effect.
 A removed pod still has a device | It is removed automatically once it has been missing from three updates in a row (restarting Home Assistant starts the count again). You can also delete it from the device page. If it was the only pod on the account, neither happens until you restart Home Assistant, after which you can delete the device.
 
-When opening an issue, attach the diagnostics file (integration menu, **Download diagnostics**). Your email, password and token are redacted, and location and serial numbers are left out. It also counts the charges fetched, those marked as home, and the home charges which match none of your pods.
+When opening an issue, attach the diagnostics file (integration menu, **Download diagnostics**). Your email, password and token are redacted, and location and serial numbers are left out. It also counts the charges fetched, those marked as home, and the home charges which match none of your pods, and describes the newest three charges: their times, energy, duration, whether they have a cost, whether they are marked as home and whether they match one of your pods.
 
 ## Removing the integration
 

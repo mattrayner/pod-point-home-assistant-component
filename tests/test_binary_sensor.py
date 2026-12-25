@@ -10,7 +10,7 @@ from homeassistant.components.binary_sensor import (
 from homeassistant.helpers.entity import EntityCategory
 from podpointclient.connectivity_status import ConnectivityStatus, Evse
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from .ha import MockConfigEntry
 
 from custom_components.pod_point import async_setup_entry
 from custom_components.pod_point.binary_sensor import (
