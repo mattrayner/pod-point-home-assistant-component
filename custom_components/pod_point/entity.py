@@ -399,7 +399,7 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
     @property
     def charges_loaded(self) -> bool:
         """Has the charge history, which totals are made from, been loaded?"""
-        return getattr(self.coordinator, "charges_loaded", True)
+        return self.coordinator.charges_loaded
 
     @property
     def unit_id(self) -> int | None:

@@ -57,6 +57,7 @@ async def subject_with_data(hass) -> PodPointDataUpdateCoordinator:
     coordinator.data = pods
     coordinator.user = user
     coordinator.online = True
+    coordinator.charges_loaded = True
     return coordinator
 
 

@@ -292,3 +292,15 @@ async def test_offering_energy_comes_from_connectivity(hass, bypass_get_data):
 
     assert pod.offering_energy is pod.connectivity_status.offering_energy
     assert pod.offering_energy is not None
+
+
+async def test_balance_is_added_once_the_account_is_available(hass, bypass_get_data):
+    with failing("async_get_user"):
+        coordinator = (await set_up(hass)).runtime_data
+    assert hass.states.get("sensor.pod_point_balance") is None
+
+    for _ in range(2):
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+
+    assert hass.states.get("sensor.pod_point_balance").state == "1.73"

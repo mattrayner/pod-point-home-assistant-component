@@ -92,10 +92,30 @@ async def async_setup_entry(
         sensors.append(available_to)
 
     # The balance belongs to the account, so there is only one however many pods
-    if coordinator.data and coordinator.user and coordinator.user.account:
+    if coordinator.user and coordinator.user.account:
         sensors.append(PodPointAccountBalanceEntity(coordinator, entry))
+    else:
+        _async_add_balance_later(coordinator, entry, async_add_devices)
 
     async_add_devices(sensors)
+
+
+@callback
+def _async_add_balance_later(
+    coordinator: PodPointDataUpdateCoordinator,
+    entry: PodPointConfigEntry,
+    async_add_devices: AddEntitiesCallback,
+) -> None:
+    """Add the balance once the account, which could not be fetched, has been."""
+
+    @callback
+    def add_balance() -> None:
+        if coordinator.user and coordinator.user.account:
+            remove_listener()
+            async_add_devices([PodPointAccountBalanceEntity(coordinator, entry)])
+
+    remove_listener = coordinator.async_add_listener(add_balance)
+    entry.async_on_unload(remove_listener)
 
 
 class PodPointSensor(
@@ -150,7 +170,8 @@ class PodPointChargeTimeSensor(
     _attr_translation_key = "completed_charge_time"
     _attr_device_class = SensorDeviceClass.DURATION
     _attr_native_unit_of_measurement = UnitOfTime.SECONDS
-    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    # As with the total energy, not TOTAL_INCREASING
+    _attr_state_class = SensorStateClass.TOTAL
 
     @property
     def unique_id(self) -> str:

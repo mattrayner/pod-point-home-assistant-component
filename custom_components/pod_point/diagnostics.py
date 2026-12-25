@@ -95,7 +95,7 @@ async def async_get_config_entry_diagnostics(
         "charges": coordinator.charge_counts,
         "recent_charges": [
             _charge_diagnostics(charge, coordinator.data)
-            for charge in getattr(coordinator, "recent_charges", [])[:3]
+            for charge in coordinator.recent_charges
         ],
         "pods": [_pod_diagnostics(pod) for pod in coordinator.data],
     }

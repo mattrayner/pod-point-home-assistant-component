@@ -157,7 +157,7 @@ async def test_diagnostics_describe_recent_charges(hass, bypass_get_data):
     entry = await set_up(hass)
     coordinator = entry.runtime_data
     charges = ChargeFactory().build_charges(CHARGES_COMPLETE_FIXTURE)
-    charges = [charges[0] for _ in range(4)]
+    charges = [charges[0] for _ in range(3)]
     charges[0].location.home = None
     charges[0].pod.id = coordinator.data[0].unit_id
     coordinator.recent_charges = charges
