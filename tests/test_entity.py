@@ -23,7 +23,7 @@ from podpointclient.charge_mode import ChargeMode
 from podpointclient.pod import Pod
 from podpointclient.schedule import Schedule, ScheduleStatus
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from .ha import MockConfigEntry
 import pytz
 
 from custom_components.pod_point import async_setup_entry

@@ -9,7 +9,7 @@ from homeassistant.util import dt as dt_util
 from podpointclient.charge_override import ChargeOverride
 from podpointclient.schedule import Schedule, ScheduleStatus
 import pytest
-from pytest_homeassistant_custom_component.common import async_fire_time_changed
+from .ha import async_fire_time_changed
 
 from custom_components.pod_point.diagnostics import async_get_config_entry_diagnostics
 

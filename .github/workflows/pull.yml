@@ -11,7 +11,7 @@ jobs:
     runs-on: "ubuntu-latest"
     name: Validate
     steps:
-        - uses: "actions/checkout@v4"
+        - uses: "actions/checkout@v7"
 
         - name: HACS validation
           uses: "hacs/action@1ebf01c408f29afcb6406bd431bc98fd8cbb15aa" # main
@@ -25,8 +25,8 @@ jobs:
     runs-on: "ubuntu-latest"
     name: Check style formatting
     steps:
-        - uses: "actions/checkout@v4"
-        - uses: "actions/setup-python@v5"
+        - uses: "actions/checkout@v7"
+        - uses: "actions/setup-python@v7"
           with:
             python-version: "3.14"
         - run: python3 -m pip install "black==26.*"
@@ -37,9 +37,9 @@ jobs:
     name: Check types
     steps:
       - name: Check out code from GitHub
-        uses: "actions/checkout@v4"
+        uses: "actions/checkout@v7"
       - name: Setup Python
-        uses: "actions/setup-python@v5"
+        uses: "actions/setup-python@v7"
         with:
           python-version: "3.14"
       - name: Install requirements
@@ -52,18 +52,18 @@ jobs:
     name: Run tests
     steps:
       - name: Check out code from GitHub
-        uses: "actions/checkout@v4"
+        uses: "actions/checkout@v7"
       - name: Setup Python
-        uses: "actions/setup-python@v5"
+        uses: "actions/setup-python@v7"
         with:
           python-version: "3.14"
       - name: Setup Java
-        uses: "actions/setup-java@v4"
+        uses: "actions/setup-java@v6"
         with:
           distribution: "temurin"
           java-version: "21"
       - name: Cache LanguageTool
-        uses: "actions/cache@v4"
+        uses: "actions/cache@v6"
         with:
           path: ~/.cache/language_tool_python
           key: language-tool-6.8
@@ -85,27 +85,23 @@ jobs:
     name: Run tests on minimum Home Assistant
     steps:
       - name: Check out code from GitHub
-        uses: "actions/checkout@v4"
+        uses: "actions/checkout@v7"
       - name: Setup Python
-        uses: "actions/setup-python@v5"
+        uses: "actions/setup-python@v7"
         with:
           python-version: "3.14"
       - name: Setup Java
-        uses: "actions/setup-java@v4"
+        uses: "actions/setup-java@v6"
         with:
           distribution: "temurin"
           java-version: "21"
       - name: Cache LanguageTool
-        uses: "actions/cache@v4"
+        uses: "actions/cache@v6"
         with:
           path: ~/.cache/language_tool_python
           key: language-tool-6.8
-      # This release of the test plugin pins Home Assistant 2026.3.1, the earliest
-      # 2026.3 it was published for. Keep in step with hacs.json.
       - name: Install requirements
-        run: |
-          python3 -m pip install -r requirements_test.txt -r requirements.txt \
-            "pytest-homeassistant-custom-component==0.13.317"
+        run: python3 -m pip install -r requirements_test_minimum.txt -r requirements.txt
       - name: Run tests
         run: |
           pytest \

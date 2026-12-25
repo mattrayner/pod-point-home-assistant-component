@@ -1,5 +1,4 @@
-pytest-homeassistant-custom-component>=0.13.210
-pytest-asyncio
-aiodhcpwatcher
-mypy
-language-tool-python==3.4.0
+# The newest Home Assistant. For the oldest supported one, install
+# requirements_test_minimum.txt instead: never both
+-r requirements_test_common.txt
+pytest-homeassistant>=2026.12.3

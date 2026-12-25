@@ -20,7 +20,7 @@ import homeassistant.helpers.aiohttp_client as client
 from podpointclient.charge_override import ChargeOverride
 from podpointclient.pod import Pod
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from .ha import MockConfigEntry
 
 from custom_components.pod_point import async_setup_entry
 from custom_components.pod_point.const import (

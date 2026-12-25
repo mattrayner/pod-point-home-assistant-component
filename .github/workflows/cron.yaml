@@ -12,7 +12,7 @@ jobs:
     runs-on: "ubuntu-latest"
     name: Validate
     steps:
-        - uses: "actions/checkout@v4"
+        - uses: "actions/checkout@v7"
 
         - name: HACS validation
           uses: "hacs/action@1ebf01c408f29afcb6406bd431bc98fd8cbb15aa" # main
