@@ -1,9 +1,10 @@
 """Test what happens around commands sent to Pod Point."""
 
+import asyncio
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from podpointclient.errors import (
     APIError,
     ApiConnectionError,
@@ -157,3 +158,86 @@ async def test_checks_after_commands_do_not_count_as_absences(hass, bypass_get_d
         assert coordinator.uncounted_response is False
         await coordinator.async_refresh()
         assert coordinator.uncounted_response is True
+
+
+SMART = "switch.psl_123456_smart_charging"
+
+
+async def test_stopping_a_script_does_not_stop_the_check(hass, bypass_get_data):
+    """A restarted script is cancelled while it waits for its first command"""
+    coordinator = (await set_up(hass)).runtime_data
+    started, release = asyncio.Event(), asyncio.Event()
+    pods = coordinator.api.async_get_all_pods
+
+    async def slow_pods(*args, **kwargs):
+        started.set()
+        await release.wait()
+        return await pods(*args, **kwargs)
+
+    async def turn(service):
+        await hass.services.async_call(
+            "switch", service, {"entity_id": SMART}, blocking=True
+        )
+
+    with patch(f"{CLIENT}.async_set_charge_mode_manual", return_value=True), patch(
+        f"{CLIENT}.async_set_charge_mode_smart", return_value=True
+    ) as smart:
+        with patch.object(coordinator.api, "async_get_all_pods", new=slow_pods):
+            script = hass.async_create_task(turn("turn_off"))
+            await started.wait()
+            script.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await script
+            assert coordinator.last_update_success
+            release.set()
+            await hass.async_block_till_done()
+        await turn("turn_on")
+
+    assert coordinator.last_update_success
+    smart.assert_awaited_once()
+
+
+async def test_parallel_checks_do_not_count_as_absences(hass, bypass_get_data):
+    coordinator = (await set_up(hass)).runtime_data
+    coordinator.uncounted_response = False
+    counted = []
+
+    with patch.object(
+        coordinator,
+        "async_update_listeners",
+        side_effect=lambda: counted.append(coordinator.uncounted_response),
+    ):
+        pod = coordinator.data[0]
+        await asyncio.gather(*(coordinator.async_command_sent(pod) for _ in range(4)))
+
+    assert counted and not any(counted)
+
+
+async def test_pod_lost_between_commands_is_not_sent_one(hass, bypass_get_data):
+    """Home Assistant checks both switches before the first command is sent"""
+    other = {**POD_COMPLETE_FIXTURE, "id": 1, "unit_id": 1, "ppid": "PSL-2"}
+    pods = [POD_COMPLETE_FIXTURE, other]
+    sent = []
+
+    async def get_pods(*args, **kwargs):
+        return PodFactory().build_pods({"pods": pods})
+
+    async def manual(client, pod):
+        sent.append(pod.ppid)
+        pods[:] = [each for each in pods if each["ppid"] == pod.ppid]
+        return True
+
+    with patch(f"{CLIENT}.async_get_all_pods", new=get_pods), patch(
+        f"{CLIENT}.async_set_charge_mode_manual", new=manual
+    ):
+        await set_up(hass)
+        with pytest.raises(ServiceValidationError) as error:
+            await hass.services.async_call(
+                "switch",
+                "turn_off",
+                {"entity_id": [SMART, "switch.psl_2_smart_charging"]},
+                blocking=True,
+            )
+
+    assert error.value.translation_key == "pod_missing"
+    assert len(sent) == 1

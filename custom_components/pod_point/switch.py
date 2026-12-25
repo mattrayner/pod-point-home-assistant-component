@@ -46,6 +46,7 @@ class PodPointChargingAllowedSwitch(PodPointEntity, SwitchEntity):
         self, **kwargs: Any
     ) -> None:  # pylint: disable=unused-argument
         """Allow charging (clear schedule)"""
+        self.raise_if_pod_missing()
         api: PodPointClient = self.coordinator.api
         if not await self.coordinator.async_send_command(
             api.async_set_schedule(enabled=False, pod=self.pod)
@@ -60,6 +61,7 @@ class PodPointChargingAllowedSwitch(PodPointEntity, SwitchEntity):
         self, **kwargs: Any
     ) -> None:  # pylint: disable=unused-argument
         """Block charging (turn on schedule). Unless an override or charge mode would prevent this functionality"""
+        self.raise_if_pod_missing()
         api: PodPointClient = self.coordinator.api
 
         # Exit early if the pod cannot be switched off due to charge mode or override
@@ -118,6 +120,7 @@ class PodPointChargeModeSwitch(PodPointEntity, SwitchEntity):
         self, **kwargs: Any
     ) -> None:  # pylint: disable=unused-argument
         """Set charge mode to smart"""
+        self.raise_if_pod_missing()
         api: PodPointClient = self.coordinator.api
         accepted = await self.coordinator.async_send_command(
             api.async_set_charge_mode_smart(self.pod)
@@ -128,6 +131,7 @@ class PodPointChargeModeSwitch(PodPointEntity, SwitchEntity):
         self, **kwargs: Any
     ) -> None:  # pylint: disable=unused-argument
         """Set charge mode to manual"""
+        self.raise_if_pod_missing()
         api: PodPointClient = self.coordinator.api
         accepted = await self.coordinator.async_send_command(
             api.async_set_charge_mode_manual(self.pod)

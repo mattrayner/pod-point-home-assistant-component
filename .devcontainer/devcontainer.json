@@ -44,7 +44,6 @@
 	},
 	"remoteUser": "vscode",
 	"features": {
-		"ghcr.io/devcontainers/features/rust:1": "latest",
-		"ghcr.io/devcontainers-contrib/features/pylint": "latest"
+		"ghcr.io/devcontainers/features/rust:1": "latest"
 	}
 }

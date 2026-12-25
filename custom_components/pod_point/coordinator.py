@@ -2,9 +2,10 @@
 Data coordinator for pod point client
 """
 
+import asyncio
 from datetime import datetime, timedelta, timezone
 import logging
-from typing import Any, Awaitable, Dict, List, Set, Tuple, cast
+from typing import Any, Awaitable, Coroutine, Dict, List, Set, Tuple, cast
 
 import aiohttp
 
@@ -128,7 +129,7 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
         self._full_history_at: datetime | None = None
         # Set by each successful poll, until absences have been counted for it
         self.uncounted_response = False
-        self._checking_command = False
+        self._command_checks = 0
         self._newest_charge_id: int | None = None  # From any location, to page back to
         # When each pod, by id, was last sent a command
         self.command_sent_at: Dict[int | None, datetime] = {}
@@ -293,7 +294,7 @@ Updated Charges: %s\nCombined Charges: %s",
 
             self.online = True
             # Several commands in a row say little about how long a pod has been missing
-            self.uncounted_response = not self._checking_command
+            self.uncounted_response = not self._command_checks
 
             return self.pods  # sets coordinator.data
 
@@ -398,7 +399,7 @@ Updated Charges: %s\nCombined Charges: %s",
         except (ApiConnectionError, aiohttp.ClientError, TimeoutError) as exception:
             # The change may still have been made, so check
             if not _is_blocked(exception):
-                await self.async_request_refresh()
+                await self.__async_uncancelled(self.async_request_refresh())
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="cannot_connect",
@@ -423,7 +424,7 @@ Updated Charges: %s\nCombined Charges: %s",
                     exception.status,
                     exception,
                 )
-                await self.async_request_refresh()
+                await self.__async_uncancelled(self.async_request_refresh())
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="cannot_connect" if unreadable else "command_rejected",
@@ -435,13 +436,23 @@ Updated Charges: %s\nCombined Charges: %s",
     async def async_command_sent(self, pod: Pod) -> None:
         """Show the pod as pending until it next reports in, and check on it."""
         self.command_sent_at[pod.id] = datetime.now(timezone.utc)
+        await self.__async_uncancelled(self.__async_check_command())
+
+    async def __async_check_command(self) -> None:
         # Straight away, as Home Assistant skips the next command of a script without an
         # error if its entity still looks unavailable. A requested refresh can wait 10s
-        self._checking_command = True
+        self._command_checks += 1
         try:
             await self.async_refresh()
         finally:
-            self._checking_command = False
+            self._command_checks -= 1
+
+    async def __async_uncancelled(self, refresh: Coroutine[Any, Any, None]) -> None:
+        """Finish a refresh even if the script which is waiting for it is stopped.
+
+        Otherwise every entity would be unavailable until the next poll.
+        """
+        await asyncio.shield(self.hass.async_create_task(refresh))
 
     async def __async_optional[_T](
         self,

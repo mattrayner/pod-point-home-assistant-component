@@ -5,6 +5,7 @@ import logging
 from typing import Any, Dict, List
 
 from homeassistant.core import callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
@@ -247,6 +248,19 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
             and typed_coordinator.online is True
             and self.pod.id not in typed_coordinator.missing_pod_ids
         )
+
+    def raise_if_pod_missing(self) -> None:
+        """Never send a command to a pod which may have gone.
+
+        Home Assistant checks availability first, but it can change while waiting.
+        """
+        if (
+            self.coordinator.pods_unconfirmed
+            or self.pod.id in self.coordinator.missing_pod_ids
+        ):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="pod_missing"
+            )
 
     @property
     def device_info(self) -> DeviceInfo:
