@@ -122,7 +122,16 @@ class PodPointChargingAvailableSensor(PodPointEntity, BinarySensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         info = self.availability
+        connectivity = self.pod.connectivity_status
+        evse = connectivity.evses[0] if connectivity and connectivity.evses else None
+        offer = evse.energy_offer_status if evse else None
         return {
+            # What the charger itself says, where the rest is worked out here
+            "charger_offering_energy": offer.is_offering_energy if offer else None,
+            "charger_reason": offer.reason if offer else None,
+            "charger_until": (
+                offer.until.isoformat() if offer and offer.until else None
+            ),
             "source": info.source,
             "reason": info.reason,
             "available_from": (

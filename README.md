@@ -37,14 +37,14 @@ Platform | Description
 `sensor` (Current session energy) | Show the KWh for the current charge session (or 0).
 `sensor` (*Total Cost) | Show the total cost of all ***completed* charges.
 `sensor` (Last ***Completed* Charge Cost) | Show the total cost of the last ***completed* charge.
-`sensor` (Total charging time) | Show a combined 'charge time' value from all charges for a given pod.
+`sensor` (Total charging time) | How long the pod has spent charging, over all charges. Time spent plugged in without charging is not counted, nor are a few old charges for which Pod Point have no charging time.
 `sensor` (Balance) | Shows the balance on your Pod Point account.
 `sensor` (Charge Mode) | Shows the charge mode your pod is currently in/
 `sensor` (***Boost end time) | Shows the end time for any configured 'charge now' override.
 `sensor` (Charge schedule) | Summary of the pod's charging schedule, such as `Daily 00:30–04:30`, or `Blocked` if it only blocks charging (`Blocked Mon, Tue` if only on those days), with each day in the `schedules` attribute.
 `sensor` (Charging available from) | When the current or next charging window starts.
 `sensor` (Charging available to) | When the current or next charging window ends. During a boost, when the boost ends, even if your schedule then carries on.
-`binary_sensor` (Charging available) | Whether the pod will charge now, with a `reason`. Unknown when smart charging is on and has not yet decided.
+`binary_sensor` (Charging available) | Whether the pod will charge now, with a `reason`. Unknown when smart charging is on and has not yet decided. The `charger_` attributes are what the charger itself reports.
 `sensor` (Signal Strength) | Shows WiFi signal strength of a given pod.
 `sensor` (Last message received) | When was a message last received from a given pod.
 `binary_sensor` (Cloud connection status) | Status of pods connection to the cloud.
@@ -154,7 +154,7 @@ Chargers managed by Pod Home are controlled differently:
 * **Smart charging** off: the **Basic charging mode** applies. `Scheduled` follows the schedule set in the Pod Point app, and `Always on` ignores it without changing it. It cannot be changed while smart charging is on.
 * There is no **Charging allowed** switch, as the basic charging mode replaces it.
 
-The charging available sensors update as each window starts and ends, using the pod's time zone.
+The charging available sensors update as each window starts and ends, using the pod's time zone. Pods which report `UTC`, as those in the UK do, use Home Assistant's time zone, as their schedules keep to local time in summer.
 
 Except on Pod Home chargers, a day whose schedule is switched off, or which has none, allows charging at any time that day, as in the Pod Point app.
 
@@ -350,6 +350,7 @@ The **Charging allowed** switch is replaced by the **Basic charging mode** selec
 Some entities have clearer names | Everyone | Existing installs keep their entity IDs. New installs get [different ones](#entity-names)
 Values which Pod Point have not given are unknown instead of 0: signal strength, last completed charge cost and balance. A negative balance is shown as it is | Everyone | A 0 looked like a real value
 `Total energy`, `Current session energy`, `Total cost` and `Total charging time` are unknown until the charge history has been loaded | Everyone | A partial total would be recorded as a real one
+`Total charging time` is several times higher | Everyone | It counted the minutes the car was plugged in as if they were seconds of charging. Its long term statistics will jump once
 Signal strength is in dBm instead of dB, and has long-term statistics | Anyone who enabled the sensor | dBm is the unit of the value Pod Point give
 `Total cost` has long-term statistics | Everyone | So that its history is kept
 The `.jpg` pod images are removed | Cards which use them | The `.png` images replace them
@@ -444,6 +445,7 @@ automation:
     triggers:
       - trigger: state
         entity_id: sensor.psl_xxxxxx_status
+        from: charging
         to: suspended-ev
     actions:
       - action: notify.notify

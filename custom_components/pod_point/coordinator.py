@@ -28,6 +28,7 @@ from podpointclient.errors import (
     AuthError,
     ChargeOverrideValidationError,
     SessionError,
+    SignInError,
 )
 from podpointclient.pod import Firmware, Pod
 from podpointclient.user import User
@@ -59,6 +60,8 @@ def failure_reason(exception: Exception) -> str:
         return "timed out"
     if isinstance(exception, (ApiConnectionError, aiohttp.ClientError)):
         return "connection failed"
+    if isinstance(exception, SignInError):
+        return f"unexpected reply when signing in, status {status}"
     return f"unexpected reply, status {status}"
 
 
@@ -278,8 +281,10 @@ Updated Charges: %s\nCombined Charges: %s",
 
                 pod.charges.append(charge)
                 pod.total_kwh = pod.total_kwh + (charge.kwh_used or 0)
+                # Not duration, which is how many minutes the car was plugged in for. Only
+                # some old charges have no charging time
                 pod.total_charge_seconds = pod.total_charge_seconds + (
-                    charge.duration or 0
+                    charge.charging_duration.raw or 0
                 )
 
                 charge_cost = charge.energy_cost or 0
@@ -437,6 +442,13 @@ Updated Charges: %s\nCombined Charges: %s",
             # The change may still have been made, so check
             if not _is_blocked(exception):
                 await self.__async_uncancelled(self.async_request_refresh())
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="cannot_connect",
+                translation_placeholders={"reason": failure_reason(exception)},
+            ) from exception
+        except SignInError as exception:
+            # The command was not sent, so there is no change to check for
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="cannot_connect",

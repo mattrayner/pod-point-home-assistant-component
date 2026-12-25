@@ -1,9 +1,8 @@
 """Schedule and charging availability helpers for Pod Point."""
 
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone, tzinfo
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from homeassistant.util import dt as dt_util
 from podpointclient.pod import Pod
@@ -64,18 +63,23 @@ def _parse_time(value: str | None) -> time | None:
         return None
 
 
-def _pod_tz(pod: Pod) -> ZoneInfo | timezone:
-    """Return the pod's configured timezone, falling back to UTC.
+def _pod_tz(pod: Pod) -> tzinfo:
+    """Return the time zone of the pod's schedules.
+
+    Pods in the UK report "UTC", though their schedules keep to local time in summer. So
+    that is no more than a default, and Home Assistant's own time zone is used instead.
 
     The coordinator has already loaded it, so this does not read it from disk.
     """
-    if pod.timezone:
+    if pod.timezone and pod.timezone != "UTC":
         try:
-            return dt_util.get_time_zone(pod.timezone) or timezone.utc
+            zone = dt_util.get_time_zone(pod.timezone)
         # Before Home Assistant 2026.12, malformed names raise
         except (ValueError, OSError):
-            pass
-    return timezone.utc
+            zone = None
+        if zone is not None:
+            return zone
+    return dt_util.get_default_time_zone()
 
 
 async def async_load_time_zone(pod: Pod) -> None:
@@ -145,6 +149,8 @@ def _is_blocking(sched: Schedule) -> bool:
     days = ((_day(sched.end_day) or start_day) - start_day) % 7
     length = datetime.combine(date.min, end) - datetime.combine(date.min, start)
     length += timedelta(days=days)
+    if length < timedelta(0):
+        length += timedelta(days=1)
     return timedelta(0) < length <= BLOCKING_WINDOW
 
 
@@ -156,7 +162,7 @@ def _summarize_schedules(
     active_entries: list[Schedule] = []
 
     for sched in schedules:
-        is_active = bool(sched.is_active)
+        is_active = sched.is_active
         entries.append(
             {
                 "day": _day_name(sched.start_day),
@@ -198,7 +204,7 @@ def _summarize_schedules(
     return entries, f"{len(active_entries)} active windows"
 
 
-def _to_utc_clamped(day: date, clock: time, tz: ZoneInfo | timezone) -> datetime:
+def _to_utc_clamped(day: date, clock: time, tz: tzinfo) -> datetime:
     """Convert a local wall time to UTC, clamping spring-forward gaps to the transition."""
     dt = datetime.combine(day, clock, tzinfo=tz)
     utc = dt.astimezone(timezone.utc)
@@ -225,7 +231,7 @@ def _to_utc_clamped(day: date, clock: time, tz: ZoneInfo | timezone) -> datetime
 def _expand_windows(
     schedules: list[Schedule],
     now_local: datetime,
-    tz: ZoneInfo | timezone,
+    tz: tzinfo,
     open_days: set[int],
 ) -> list[tuple[datetime, datetime]]:
     """Expand active weekly schedules into (start, end) windows around now, in UTC.
@@ -303,7 +309,8 @@ def compute_charging_availability(
         and override.ends_at is not None
         and override.ends_at > now_utc
     ):
-        end_label = override.ends_at.astimezone(tz).strftime("%H:%M")
+        # In the zone the user sees every other time in
+        end_label = dt_util.as_local(override.ends_at).strftime("%H:%M")
         return ChargingAvailability(
             available=True,
             available_from=override.requested_at,

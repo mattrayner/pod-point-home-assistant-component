@@ -99,6 +99,8 @@ async def test_charges(hass, pod_point):
 
     assert float(state(hass, "sensor.psl_123456_total_energy")) == 6
     assert float(state(hass, "sensor.psl_123456_total_cost")) == 2.04
+    # Two hours for each of the two which have a charging time
+    assert float(state(hass, "sensor.psl_123456_total_charging_time")) == 4 * 3600
     assert float(state(hass, "sensor.psl_123456_last_completed_charge_cost")) == 1
 
 
@@ -160,3 +162,34 @@ async def test_commands(hass, pod_point):
     # Already off, which Pod Point answer with a 400
     await call(hass, "switch", "turn_off", entity_id=SMART)
     assert states() == ("off", "always_on", "Manual", "on", False)
+
+
+async def test_values(hass, pod_point):
+    """The value of every sensor, as a wrong one can still look reasonable"""
+    await hass.config.async_set_time_zone("Europe/London")
+    with patch(
+        "homeassistant.helpers.entity.Entity.entity_registry_enabled_default", True
+    ):
+        await set_up(hass)
+
+    for entity, value in {
+        "binary_sensor.psl_123456_cable_connected": "off",
+        "binary_sensor.psl_123456_charging_available": "on",
+        "binary_sensor.psl_123456_cloud_connection": "on",
+        "sensor.pod_point_balance": "0.12",
+        "sensor.psl_123456_boost_end_time": "unknown",
+        "sensor.psl_123456_charge_mode": "Manual",
+        "sensor.psl_123456_charge_schedule": "Off",
+        "sensor.psl_123456_current_session_energy": "0.0",
+        "sensor.psl_123456_last_completed_charge_cost": "1.0",
+        "sensor.psl_123456_signal_strength": "-47",
+        "sensor.psl_123456_status": "available",
+        "sensor.psl_123456_total_charging_time": "14400",
+        "sensor.psl_123456_total_cost": "2.04",
+        "sensor.psl_123456_total_energy": "6.0",
+    }.items():
+        assert state(hass, entity) == value, entity
+
+    attributes = hass.states.get("binary_sensor.psl_123456_charging_available").attributes
+    assert attributes["charger_offering_energy"] is True
+    assert attributes["charger_reason"] == "CHARGE_NOW"

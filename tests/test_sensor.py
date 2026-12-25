@@ -1,7 +1,7 @@
 """Test pod_point sensors."""
 
 import asyncio
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import List, Union
 from unittest.mock import Mock, call, patch
 
@@ -534,3 +534,20 @@ async def test_sensor_suggested_display_precision(hass, bypass_get_data):
     by_type = {type(sensor): sensor for sensor in sensors}
     for cls, precision in expected.items():
         assert by_type[cls].suggested_display_precision == precision
+
+
+async def test_boost_which_has_ended_has_no_end_time(hass, bypass_get_data, freezer):
+    """Pod Point can still return a boost after its end"""
+    freezer.move_to("2026-07-06 12:30:00+00:00")
+    _, sensors = await setup_sensors(hass)
+    override = next(s for s in sensors if isinstance(s, PodPointChargeOverrideEntity))
+    override.pod.charge_override = ChargeOverride(
+        data={
+            "requested_at": "2026-07-06T12:00:00Z",
+            "ends_at": "2026-07-06T13:00:00Z",
+        }
+    )
+    assert override.native_value == datetime(2026, 7, 6, 13, tzinfo=timezone.utc)
+
+    freezer.move_to("2026-07-06 13:01:00+00:00")
+    assert override.native_value is None

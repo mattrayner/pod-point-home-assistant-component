@@ -68,6 +68,7 @@ async def choose(hass, option):
 
 
 async def test_scheduled_entities_agree(hass, pod_home):
+    await hass.config.async_set_time_zone("UTC")
     entry = await set_up(hass)
     entry.runtime_data.data[0].statuses[0].key_name = "available"
     entry.runtime_data.async_update_listeners()
@@ -98,6 +99,7 @@ async def test_always_on_entities_agree(hass, pod_home):
 
 async def test_availability_changes_with_the_schedule(hass, pod_home, freezer):
     """Entities change on time, rather than at the next refresh."""
+    await hass.config.async_set_time_zone("UTC")
     entry = await set_up(hass)
     coordinator = entry.runtime_data
 

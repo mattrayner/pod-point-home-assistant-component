@@ -220,7 +220,7 @@ async def test_pod_point_entity(hass, bypass_get_data):
     assert True is entity.charging_allowed
 
     # With no schedules
-    entity.pod.timezone = "UTC"
+    entity.pod.timezone = "Etc/UTC"
     schedules = entity.pod.charge_schedules
     entity.pod.charge_schedules = []
     assert True is entity.charging_allowed
@@ -430,7 +430,7 @@ def week(start_time, end_time, day_offset, is_active=True):
 async def test_charging_allowed_overnight(hass, bypass_get_data, now, allowed):
     """The previous day's overnight window carries into today"""
     entity: PodPointEntity = await setup_entity(hass)
-    entity.pod.timezone = "UTC"
+    entity.pod.timezone = "Etc/UTC"
     entity.pod.charge_schedules = week("23:00:00", "07:00:00", 1)
 
     with patch("custom_components.pod_point.entity.dt_util.utcnow", return_value=now):
@@ -440,7 +440,7 @@ async def test_charging_allowed_overnight(hass, bypass_get_data, now, allowed):
 @pytest.mark.asyncio
 async def test_charging_is_not_allowed_in_a_blocking_window(hass, bypass_get_data):
     entity: PodPointEntity = await setup_entity(hass)
-    entity.pod.timezone = "UTC"
+    entity.pod.timezone = "Etc/UTC"
     entity.pod.charge_schedules = week("00:00:00", "00:00:01", 0)
 
     now = datetime(2026, 12, 9, 0, 0, 0, 500000, tzinfo=timezone.utc)
@@ -460,7 +460,7 @@ async def test_charging_is_not_allowed_in_a_blocking_window(hass, bypass_get_dat
 )
 async def test_charging_allowed_same_day(hass, bypass_get_data, now, allowed):
     entity: PodPointEntity = await setup_entity(hass)
-    entity.pod.timezone = "UTC"
+    entity.pod.timezone = "Etc/UTC"
     entity.pod.charge_schedules = week("01:00:00", "05:00:00", 0)
 
     with patch("custom_components.pod_point.entity.dt_util.utcnow", return_value=now):
@@ -476,7 +476,7 @@ async def test_charging_allowed_missing_times(
 ):
     """An active schedule without times does not crash"""
     entity: PodPointEntity = await setup_entity(hass)
-    entity.pod.timezone = "UTC"
+    entity.pod.timezone = "Etc/UTC"
     entity.pod.charge_schedules = week(start_time, end_time, 1)
 
     assert False is entity.charging_allowed
@@ -555,7 +555,7 @@ async def test_charging_allowed_agrees_on_malformed_and_short_times(
 ):
     """Malformed times stay blocked; HH:MM times work for both helpers."""
     entity: PodPointEntity = await setup_entity(hass)
-    entity.pod.timezone = "UTC"
+    entity.pod.timezone = "Etc/UTC"
 
     entity.pod.charge_schedules = [
         Schedule(3, "bad", 3, "04:00:00", ScheduleStatus(is_active=True)),
@@ -575,7 +575,7 @@ async def test_charging_allowed_agrees_on_same_day_wrapping_and_zero_length(
 ):
     """Same-day wrapping (23:00-07:00) wraps; zero-length (00:00:00-00:00:00) does not."""
     entity: PodPointEntity = await setup_entity(hass)
-    entity.pod.timezone = "UTC"
+    entity.pod.timezone = "Etc/UTC"
 
     entity.pod.charge_schedules = [
         Schedule(3, "23:00", 3, "07:00", ScheduleStatus(is_active=True)),
@@ -597,7 +597,7 @@ async def test_charging_allowed_agrees_on_multiple_windows_same_day(
 ):
     """Multiple windows on the same day are all honoured."""
     entity: PodPointEntity = await setup_entity(hass)
-    entity.pod.timezone = "UTC"
+    entity.pod.timezone = "Etc/UTC"
     entity.pod.charge_schedules = [
         Schedule(3, "01:00:00", 3, "03:00:00", ScheduleStatus(is_active=True)),
         Schedule(3, "14:00:00", 3, "16:00:00", ScheduleStatus(is_active=True)),
@@ -614,7 +614,7 @@ async def test_charging_allowed_agrees_on_mixed_active_inactive_days(
 ):
     """Pod Point allow charging all day on a day whose schedule is switched off."""
     entity: PodPointEntity = await setup_entity(hass)
-    entity.pod.timezone = "UTC"
+    entity.pod.timezone = "Etc/UTC"
     entity.pod.charge_schedules = [
         Schedule(1, "01:00:00", 1, "03:00:00", ScheduleStatus(is_active=True)),
         Schedule(2, "01:00:00", 2, "03:00:00", ScheduleStatus(is_active=False)),

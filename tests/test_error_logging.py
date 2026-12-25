@@ -9,6 +9,7 @@ from podpointclient.errors import (
     ApiConnectionError,
     ApiServerError,
     ApiTimeoutError,
+    SignInError,
 )
 import pytest
 
@@ -23,6 +24,7 @@ SECRET = "https://pod.example/?token=SECRET"
         (ApiTimeoutError(f"Timeout error fetching {SECRET}"), "timed out"),
         (TimeoutError(SECRET), "timed out"),
         (ApiConnectionError(f"Error connecting {SECRET}"), "connection failed"),
+        (SignInError(404), "unexpected reply when signing in, status 404"),
         (ApiServerError(503, SECRET), "server error 503"),
         (ApiServerError(429, SECRET), "server error 429"),
         (APIError(SECRET, status=200), "unexpected reply, status 200"),

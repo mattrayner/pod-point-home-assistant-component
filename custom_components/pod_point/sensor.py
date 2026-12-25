@@ -528,7 +528,8 @@ class PodPointChargeOverrideEntity(
         value = None
         override: ChargeOverride | None = self.pod.charge_override
 
-        if override is not None:
+        # Pod Point can still return a boost for a while after it has ended
+        if override is not None and override.active:
             value = override.ends_at
 
         return value

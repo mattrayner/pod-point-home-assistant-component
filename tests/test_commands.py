@@ -16,6 +16,7 @@ from podpointclient.errors import (
     ApiTimeoutError,
     AuthError,
     ChargeOverrideValidationError,
+    SignInError,
 )
 from podpointclient.factories import PodFactory
 import pytest
@@ -47,6 +48,8 @@ async def charge_now(hass):
     [
         (ApiTimeoutError("x"), 1),
         (ApiConnectionError("x"), 1),
+        # Nothing was sent
+        (SignInError(404), 0),
         (ApiServerError(502, "x"), 1),
         (APIError("x", status=200), 1),
         (APIError("x", status=400), 0),

@@ -1,7 +1,9 @@
 """Tests for Pod Point schedule and charging availability derivation."""
 
 from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 
+from homeassistant.util import dt as dt_util
 from podpointclient.charge_override import ChargeOverride
 from podpointclient.pod import Pod
 from podpointclient.schedule import Schedule, ScheduleStatus
@@ -11,6 +13,13 @@ from custom_components.pod_point.schedule import (
     compute_charging_availability,
     next_availability_change,
 )
+
+
+@pytest.fixture(autouse=True)
+def utc_home_assistant():
+    """Pods which report UTC use Home Assistant's time zone"""
+    with patch.object(dt_util, "DEFAULT_TIME_ZONE", timezone.utc):
+        yield
 
 
 def _make_daily_schedules(
@@ -224,7 +233,7 @@ def test_times_are_in_the_pods_time_zone():
     assert info.reason == "Inside active schedule window (00:30–04:30)"
 
 
-def test_unknown_time_zone_is_utc():
+def test_unknown_time_zone_is_home_assistants():
     for tz in ("Not/AZone", "../bad", None):
         pod = _pod_with((3, "00:30", 3, "04:30"), tz=tz)
         info = compute_charging_availability(pod, now=_utc(2026, 12, 23, 1, 0))
@@ -504,3 +513,29 @@ def test_no_update_at_midnight_between_open_days():
     sunday = datetime(2026, 12, 27, tzinfo=timezone.utc)
 
     assert next_availability_change(pod, now) == sunday + timedelta(days=1)
+
+
+@pytest.mark.parametrize("name", ["UTC", None, "Not/AZone"])
+def test_pod_without_a_time_zone_of_its_own_uses_home_assistants(name):
+    """Pods in the UK report UTC, but their schedules do not shift in summer"""
+    pod = _pod(_window(3, "00:30:00", 3, "04:30:00"), timezone_name=name)
+    others = [_window(day, "00:30:00", day, "04:30:00") for day in (1, 2, 4, 5, 6, 7)]
+    pod.charge_schedules += others
+    now = datetime(2026, 7, 1, 0, tzinfo=timezone.utc)
+    london = dt_util.get_time_zone("Europe/London")
+
+    with patch.object(dt_util, "DEFAULT_TIME_ZONE", london):
+        info = compute_charging_availability(pod, now=now)
+        assert info.available is True
+        assert info.available_from == datetime(2026, 6, 30, 23, 30, tzinfo=timezone.utc)
+        assert info.reason == "Inside active schedule window (00:30–04:30)"
+
+        pod.charge_override = ChargeOverride(
+            data={
+                "requested_at": "2026-07-01T12:00:00Z",
+                "ends_at": "2026-07-01T13:00:00Z",
+            }
+        )
+        now = datetime(2026, 7, 1, 12, 30, tzinfo=timezone.utc)
+        info = compute_charging_availability(pod, now=now)
+        assert info.reason == "Boost active until 14:00"
