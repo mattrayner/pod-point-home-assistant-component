@@ -18,3 +18,8 @@ updates:
     ignore:
       # Pinned to the minimum supported Home Assistant
       - dependency-name: "pytest-homeassistant-custom-component"
+      # Changed together with manifest.json
+      - dependency-name: "podpointclient"
+      # Home Assistant decides which versions of these can be installed
+      - dependency-name: "aiodiscover"
+      - dependency-name: "scapy"
