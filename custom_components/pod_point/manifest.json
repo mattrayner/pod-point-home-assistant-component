@@ -19,7 +19,7 @@
   "issue_tracker": "https://github.com/mattrayner/pod-point-home-assistant-component/issues",
   "quality_scale": "platinum",
   "requirements": [
-    "podpointclient==2.2.1"
+    "podpointclient==2.2.2"
   ],
-  "version": "4.0.0-beta3"
+  "version": "4.0.0-beta4"
 }

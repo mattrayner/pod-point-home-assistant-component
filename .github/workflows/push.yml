@@ -51,7 +51,7 @@ jobs:
         with:
           python-version: "3.14"
       - name: Install requirements
-        run: python3 -m pip install -r requirements_test.txt -r requirements.txt
+        run: scripts/ci-install -r requirements_test.txt -r requirements.txt
       - name: Run mypy
         run: mypy
 
@@ -78,7 +78,7 @@ jobs:
           path: ~/.cache/language_tool_python
           key: language-tool-6.8
       - name: Install requirements
-        run: python3 -m pip install -r requirements_test.txt -r requirements.txt
+        run: scripts/ci-install -r requirements_test.txt -r requirements.txt
       - name: Run tests
         run: |
           pytest \
@@ -113,7 +113,7 @@ jobs:
           path: ~/.cache/language_tool_python
           key: language-tool-6.8
       - name: Install requirements
-        run: python3 -m pip install -r requirements_test_minimum.txt -r requirements.txt
+        run: scripts/ci-install -r requirements_test_minimum.txt -r requirements.txt
       - name: Run tests
         run: |
           pytest \

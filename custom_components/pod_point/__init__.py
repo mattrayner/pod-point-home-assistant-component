@@ -219,7 +219,7 @@ def _async_remove_stale_devices(
     removed = {device.name for device in stale}
     for pod in coordinator.data:
         if counts.get(f"pod_{pod.id}", 0) >= STALE_REFRESHES:
-            if pod.ppid not in removed:
+            if pod.ppid not in removed and pod.id not in coordinator.forgotten_pod_ids:
                 _async_pod_removed(hass, entry, pod.ppid)
 
     # Reload to drop the pod and its entities
@@ -285,7 +285,9 @@ async def async_remove_config_entry_device(
         pod.id for pod in coordinator.data or [] if _is_current_device(device, [pod])
     }
     if device.name:
-        _async_pod_removed(hass, entry, device.name)
+        # Once Home Assistant has removed the device, or another account could not add
+        # the entities which this one still has
+        hass.loop.call_soon(_async_pod_removed, hass, entry, device.name)
     return True
 
 

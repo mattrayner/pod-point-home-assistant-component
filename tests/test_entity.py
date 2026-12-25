@@ -542,9 +542,7 @@ async def test_charging_allowed_uses_pod_timezone_not_ha_timezone(
     await hass.config.async_set_time_zone("Europe/London")
     entity: PodPointEntity = await setup_entity(hass)
     entity.pod.timezone = "America/New_York"
-    entity.pod.charge_schedules = [
-        Schedule(3, "00:30:00", 3, "04:30:00", ScheduleStatus(is_active=True)),
-    ]
+    entity.pod.charge_schedules = week("00:30:00", "04:30:00", 0)
     # 2026-12-23 06:00 UTC is 01:00 EST (inside 00:30-04:30), 06:00 GMT in London
     _assert_agrees(entity, datetime(2026, 12, 23, 6, 0, tzinfo=timezone.utc), True)
     # 2026-12-23 04:45 UTC is 23:45 Tue EST (outside), 04:45 GMT in London
@@ -614,7 +612,7 @@ async def test_charging_allowed_agrees_on_multiple_windows_same_day(
 async def test_charging_allowed_agrees_on_mixed_active_inactive_days(
     hass, bypass_get_data
 ):
-    """Mixed active and inactive days only allow charging in active windows."""
+    """Pod Point allow charging all day on a day whose schedule is switched off."""
     entity: PodPointEntity = await setup_entity(hass)
     entity.pod.timezone = "UTC"
     entity.pod.charge_schedules = [
@@ -625,5 +623,5 @@ async def test_charging_allowed_agrees_on_mixed_active_inactive_days(
     _assert_agrees(entity, datetime(2026, 12, 21, 2, 0, tzinfo=timezone.utc), True)
     _assert_agrees(entity, datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc), False)
     # Tuesday 2026-12-22 (inactive day while Monday is active)
-    _assert_agrees(entity, datetime(2026, 12, 22, 2, 0, tzinfo=timezone.utc), False)
-    _assert_agrees(entity, datetime(2026, 12, 22, 12, 0, tzinfo=timezone.utc), False)
+    _assert_agrees(entity, datetime(2026, 12, 22, 2, 0, tzinfo=timezone.utc), True)
+    _assert_agrees(entity, datetime(2026, 12, 22, 12, 0, tzinfo=timezone.utc), True)

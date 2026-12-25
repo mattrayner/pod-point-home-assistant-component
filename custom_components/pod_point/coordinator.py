@@ -3,7 +3,6 @@ Data coordinator for pod point client
 """
 
 import asyncio
-from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 import logging
 from typing import Any, Awaitable, Coroutine, Dict, List, Set, Tuple, cast
@@ -36,8 +35,6 @@ from .const import DOMAIN, LIMITED_POD_INCLUDES
 from .schedule import async_load_time_zone, next_availability_change
 
 _LOGGER: logging.Logger = logging.getLogger(__name__)
-
-_COMMAND_CHECK: ContextVar[bool] = ContextVar("pod_point_command_check", default=False)
 
 type PodPointConfigEntry = ConfigEntry[PodPointDataUpdateCoordinator]
 
@@ -136,6 +133,8 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
         self._newest_charge_id: int | None = None  # From any location, to page back to
         # When each pod, by id, was last sent a command
         self.command_sent_at: Dict[int | None, datetime] = {}
+        # Tasks currently running a post-command refresh
+        self._command_check_tasks: set[asyncio.Task[Any]] = set()
 
         super().__init__(
             hass,
@@ -149,13 +148,15 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
         """Update data via library."""
         try:
             _LOGGER.debug("Updating pods and charges")
+            task = asyncio.current_task()
+            is_command_check = task is not None and task in self._command_check_tasks
             new_pods: List[Pod] = []
             self.pod_dict = None
 
             # Pod Point block accounts which send too many requests, so with recent data
             # the check after a command only fetches what a command can change
             after_command = (
-                _COMMAND_CHECK.get()
+                is_command_check
                 and self._full_poll_at is not None
                 and self.update_interval is not None
                 and dt_util.utcnow() - self._full_poll_at < self.update_interval / 2
@@ -451,7 +452,7 @@ Updated Charges: %s\nCombined Charges: %s",
                 _LOGGER.debug(
                     "Unreadable Pod Point reply (%s): %s",
                     exception.status,
-                    exception,
+                    type(exception).__name__,
                 )
                 await self.__async_uncancelled(self.async_request_refresh())
             raise HomeAssistantError(
@@ -470,11 +471,14 @@ Updated Charges: %s\nCombined Charges: %s",
     async def __async_check_command(self) -> None:
         # Straight away, as Home Assistant skips the next command of a script without an
         # error if its entity still looks unavailable. A requested refresh can wait 10s
-        token = _COMMAND_CHECK.set(True)
+        task = asyncio.current_task()
+        if task is not None:
+            self._command_check_tasks.add(task)
         try:
             await self.async_refresh()
         finally:
-            _COMMAND_CHECK.reset(token)
+            if task is not None:
+                self._command_check_tasks.discard(task)
 
     async def __async_uncancelled(self, refresh: Coroutine[Any, Any, None]) -> None:
         """Finish a refresh even if the script which is waiting for it is stopped.

@@ -103,6 +103,27 @@ def _day(value: Any) -> int | None:
     return day if 1 <= day <= 7 else None
 
 
+def _open_days(pod: Pod) -> set[int]:
+    """The days on which charging is allowed at any time.
+
+    Pod Point's app guide: "If a day has no charging schedule set or it has been
+    deactivated, the vehicle will charge whenever it's plugged in on that day." The Pod
+    Home guide does not say so, so its chargers are left to their active schedules.
+    """
+    if pod.is_pod_home or pod.manual_schedules:
+        return set()
+    days = [_day(sched.start_day) for sched in pod.charge_schedules]
+    # With a day which cannot be read, there is no telling which are missing
+    if not days or None in days:
+        return set()
+    closed = {
+        day
+        for day, sched in zip(days, pod.charge_schedules)
+        if sched.is_active is not False
+    }
+    return {day for day in DAY_NAMES if day not in closed}
+
+
 def _day_name(value: Any) -> str:
     day = _day(value)
     return DAY_NAMES[day] if day is not None else str(value)
@@ -193,6 +214,7 @@ def _expand_windows(
     schedules: list[Schedule],
     now_local: datetime,
     tz: ZoneInfo | timezone,
+    open_days: set[int],
 ) -> list[tuple[datetime, datetime]]:
     """Expand active weekly schedules into (start, end) windows around now, in UTC.
 
@@ -203,6 +225,15 @@ def _expand_windows(
     windows: list[tuple[datetime, datetime]] = []
 
     for week_offset in (-1, 0, 1):
+        for day in open_days:
+            date_ = monday + timedelta(weeks=week_offset, days=day - 1)
+            windows.append(
+                (
+                    _to_utc_clamped(date_, time.min, tz),
+                    _to_utc_clamped(date_ + timedelta(days=1), time.min, tz),
+                )
+            )
+
         for sched in schedules:
             start_day = _day(sched.start_day)
             start_t = _parse_time(sched.start_time)
@@ -313,18 +344,20 @@ def compute_charging_availability(
         )
 
     # 4. Schedule-driven (Basic / Legacy)
-    windows = _expand_windows(raw_schedules, now_local, tz)
+    if all(sched.is_active is False for sched in raw_schedules):
+        return ChargingAvailability(
+            available=True,
+            available_from=None,
+            available_to=None,
+            source="unscheduled",
+            reason="No active charging schedule",
+            schedules=schedule_entries,
+            schedule_summary=schedule_summary,
+        )
+
+    open_days = _open_days(pod)
+    windows = _expand_windows(raw_schedules, now_local, tz, open_days)
     if not windows:
-        if all(sched.is_active is False for sched in raw_schedules):
-            return ChargingAvailability(
-                available=True,
-                available_from=None,
-                available_to=None,
-                source="unscheduled",
-                reason="No active charging schedule",
-                schedules=schedule_entries,
-                schedule_summary=schedule_summary,
-            )
         return ChargingAvailability(
             available=False,
             available_from=None,
@@ -353,6 +386,8 @@ def compute_charging_availability(
             reason = (
                 f"Inside active schedule window "
                 f"({start.astimezone(tz):%H:%M}–{end.astimezone(tz):%H:%M})"
+                if now_local.isoweekday() not in open_days
+                else "No schedule is active today, so charging is allowed at any time"
             )
         elif start > now_utc:
             start_local = start.astimezone(tz)

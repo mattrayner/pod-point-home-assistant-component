@@ -19,6 +19,7 @@ from custom_components.pod_point import (
     async_remove_config_entry_device,
 )
 from custom_components.pod_point.const import CONF_EMAIL, DOMAIN
+from custom_components.pod_point.migration import async_remove_from_entry
 
 from .const import MOCK_CONFIG
 from .fixtures import FIRMWARE_COMPLETE_FIXTURE, POD_COMPLETE_FIXTURE
@@ -327,5 +328,31 @@ async def test_manual_device_deletion_cleans_up_firmware_issue(hass, account):
         await refresh(hass, entry)
 
         assert await async_remove_config_entry_device(hass, entry, device(hass))
+        await hass.async_block_till_done()
         assert not firmware_issue(hass)
         assert firmware_issue(hass, FIRST["ppid"])
+
+
+async def test_other_account_takes_over_as_soon_as_a_device_is_deleted(hass, account):
+    entry = await set_up(hass)
+    other = await second_account(hass)
+
+    async def get_pods(client, *args, **kwargs):
+        lost = client.email != "other@example.com"
+        return PodFactory().build_pods({"pods": [FIRST] if lost else [FIRST, SECOND]})
+
+    with patch(f"{CLIENT}.async_get_all_pods", new=get_pods):
+        await refresh(hass, entry)
+        # As Home Assistant does it, with nothing in between
+        deleted = device(hass)
+        assert await async_remove_config_entry_device(hass, entry, deleted)
+        async_remove_from_entry(dr.async_get(hass), deleted, entry.entry_id)
+        await hass.async_block_till_done()
+
+        assert er.async_get(hass).async_get(STATUS).config_entry_id == "other"
+        assert available(hass)
+
+        # Nor is it reloaded again once the pod has been missing for long enough
+        coordinator = other.runtime_data
+        await refresh(hass, entry, 3)
+        assert other.runtime_data is coordinator

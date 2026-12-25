@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Install requirements, waiting for PyPI if a podpointclient release is too new to be listed
+set -u
+
+for delay in 20 40 60 120 0; do
+    python3 -m pip install "$@" && exit 0
+    echo "Could not install the requirements, trying again in ${delay}s"
+    sleep "$delay"
+done
+exit 1

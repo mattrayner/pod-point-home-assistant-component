@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from podpointclient.charge_override import ChargeOverride
 from podpointclient.pod import Pod
 from podpointclient.schedule import Schedule, ScheduleStatus
+import pytest
 
 from custom_components.pod_point.schedule import compute_charging_availability
 
@@ -307,3 +308,72 @@ def test_manual_mode_does_not_mention_a_pod_home_control():
 
     assert info.source == "always_on"
     assert info.reason == "Manual charge mode is on"
+
+
+def _legacy(active_days, all_days=range(1, 8), start="01:00:00", end="05:00:00"):
+    pod = Pod(data={"ppid": "PSL-1", "timezone": "Europe/London"})
+    pod.charge_schedules = [
+        Schedule(
+            uid=f"s-{day}",
+            start_day=day,
+            start_time=start,
+            end_day=day,
+            end_time=end,
+            status=ScheduleStatus(is_active=day in active_days),
+        )
+        for day in all_days
+    ]
+    return pod
+
+
+@pytest.mark.parametrize("all_days", [range(1, 8), range(1, 6)])
+def test_day_without_an_active_schedule_is_open(all_days):
+    """Pod Point's app guide says the car charges whenever it is plugged in that day"""
+    pod = _legacy(range(1, 6), all_days)
+
+    def at(day, hour, minute=0):
+        now = datetime(2026, 12, day, hour, minute, tzinfo=timezone.utc)
+        return compute_charging_availability(pod, now=now)
+
+    # Friday, after its window: the next one is the whole weekend
+    friday = at(18, 12)
+    assert friday.available is False
+    assert friday.available_from == datetime(2026, 12, 19, tzinfo=timezone.utc)
+    assert friday.available_to == datetime(2026, 12, 21, tzinfo=timezone.utc)
+
+    for day in (19, 20):
+        weekend = at(day, 12)
+        assert weekend.available is True
+        assert weekend.reason.startswith("No schedule is active today")
+        assert weekend.available_to == datetime(2026, 12, 21, tzinfo=timezone.utc)
+
+    # Monday, before and in its window
+    assert at(21, 0, 30).available is False
+    assert at(21, 2).available is True
+
+
+def test_open_day_follows_the_pods_clock():
+    """25 hours, on the day the clocks go back"""
+    pod = _legacy(range(1, 7))
+    now = datetime(2026, 10, 25, 12, tzinfo=timezone.utc)
+    info = compute_charging_availability(pod, now=now)
+
+    assert info.available_from == datetime(2026, 10, 24, 23, tzinfo=timezone.utc)
+    assert info.available_to == datetime(2026, 10, 26, 0, tzinfo=timezone.utc)
+
+
+def test_blocked_every_day_has_no_open_day():
+    pod = _legacy(range(1, 8), start="00:00:00", end="00:00:01")
+    now = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
+
+    assert compute_charging_availability(pod, now=now).available is False
+
+
+def test_pod_home_day_which_is_off_is_not_open():
+    """Its guide says to activate every day the schedule should apply to"""
+    pod = _legacy(range(1, 6))
+    pod.manual_schedules, pod.charge_schedules = pod.charge_schedules, []
+    pod.smart_charging_status = "INACTIVE"
+    now = datetime(2026, 12, 19, 12, tzinfo=timezone.utc)
+
+    assert compute_charging_availability(pod, now=now).available is False

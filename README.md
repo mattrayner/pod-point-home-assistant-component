@@ -156,6 +156,8 @@ Chargers managed by Pod Home are controlled differently:
 
 The charging available sensors update as each window starts and ends, using the pod's time zone.
 
+Except on Pod Home chargers, a day whose schedule is switched off, or which has none, allows charging at any time that day, as in the Pod Point app.
+
 ## Charging allowed switch
 
 Turning the switch off enables a charging schedule on your pod, and turning it on disables that schedule. A schedule is the window during which charging **is** allowed.
