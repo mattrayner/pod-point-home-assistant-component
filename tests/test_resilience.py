@@ -4,7 +4,9 @@ from datetime import timedelta
 import logging
 from unittest.mock import AsyncMock, patch
 
-from homeassistant.const import STATE_UNAVAILABLE
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.util import dt as dt_util
 from podpointclient.errors import (
     APIError,
     ApiConnectionError,
@@ -22,12 +24,12 @@ from .test_coordinator import subject
 from .test_quality import CLIENT, set_up
 from .test_regressions import charge, ids, refreshed
 
-OPTIONAL = [
+FIRST_LOAD_OPTIONAL = [
     "async_get_user",
     "async_get_firmware",
     "async_get_connectivity_status",
-    "async_get_smart_charging_status",
 ]
+OPTIONAL = FIRST_LOAD_OPTIONAL + ["async_get_smart_charging_status"]
 POD_HOME = ["async_get_charger_charge_overrides", "async_get_manual_schedules"]
 STATUS = "sensor.psl_123456_status"
 
@@ -40,7 +42,7 @@ def messages(caplog, level):
     return [record.getMessage() for record in caplog.records if record.levelno == level]
 
 
-@pytest.mark.parametrize("name", OPTIONAL)
+@pytest.mark.parametrize("name", FIRST_LOAD_OPTIONAL)
 async def test_first_load_survives_a_failing_request(hass, bypass_get_data, name):
     with failing(name):
         coordinator = (await set_up(hass)).runtime_data
@@ -166,20 +168,45 @@ async def test_slow_requests(hass, bypass_get_data):
         coordinator = (await set_up(hass)).runtime_data
         for _ in range(4):
             await coordinator.async_refresh()
-        assert (user.call_count, status.call_count) == (1, 1)
+        assert (user.call_count, status.call_count) == (1, 2)
 
         await coordinator.async_refresh()
-        assert (user.call_count, status.call_count) == (2, 2)
+        assert (user.call_count, status.call_count) == (2, 3)
 
     user.assert_called_with(includes=["account"])
 
 
-async def test_smart_charging_is_retried_until_known(hass, bypass_get_data):
-    with failing("async_get_smart_charging_status") as status:
-        coordinator = (await set_up(hass)).runtime_data
-        await coordinator.async_refresh()
+async def test_first_load_without_smart_charging_is_retried(hass, bypass_get_data):
+    """The entities depend on it, so a guess would create the wrong ones"""
+    with failing("async_get_smart_charging_status"):
+        entry = await set_up(hass)
 
-    assert status.call_count == 2
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    assert hass.states.get("switch.psl_123456_charging_allowed") is None
+
+
+async def test_pod_home_is_checked_every_poll(hass, bypass_get_data):
+    with patch(
+        f"{CLIENT}.async_get_smart_charging_status", return_value="INACTIVE"
+    ) as status:
+        coordinator = (await set_up(hass)).runtime_data
+
+        # One reply saying it is not Pod Home changes nothing
+        status.return_value = None
+        await coordinator.async_refresh()
+        assert coordinator.data[0].smart_charging_status == "INACTIVE"
+
+        status.return_value = "INACTIVE"
+        await coordinator.async_refresh()
+        status.return_value = None
+        await coordinator.async_refresh()
+        assert coordinator.data[0].smart_charging_status == "INACTIVE"
+
+        await coordinator.async_refresh()
+        assert coordinator.data[0].smart_charging_status is None
+
+        await coordinator.async_refresh()
+        assert status.call_count == 6
 
 
 @pytest.mark.parametrize(
@@ -195,6 +222,15 @@ async def test_retry_after(hass, bypass_get_data, retry_after, expected):
         await coordinator.async_refresh()
 
     assert coordinator.last_exception.retry_after == expected
+
+
+async def test_retry_after_before_the_first_success(hass, bypass_get_data):
+    coordinator = await subject(hass)
+
+    with failing("async_get_all_pods", ApiServerError(429, "x", retry_after=1.0)):
+        await coordinator.async_refresh()
+
+    assert coordinator.last_exception.retry_after == 1.0
 
 
 async def test_timeout_reason(hass, bypass_get_data):
@@ -304,3 +340,57 @@ async def test_balance_is_added_once_the_account_is_available(hass, bypass_get_d
         await hass.async_block_till_done()
 
     assert hass.states.get("sensor.pod_point_balance").state == "1.73"
+
+    # The listener has already been removed by the time of the unload
+    entry = hass.config_entries.async_get_entry("test")
+    for _ in range(2):
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        assert entry.state is ConfigEntryState.LOADED
+        assert hass.states.get("sensor.pod_point_balance").state == "1.73"
+
+
+async def test_current_charge_with_three_newer_is_still_followed(hass, bypass_get_data):
+    current = charge(1, ended=False)
+    current.starts_at = dt_util.utcnow() - timedelta(days=6)
+    history = [charge(i, home=False) for i in (4, 3, 2)] + [current]
+    coordinator = await refreshed(hass, history)
+    coordinator.api.async_get_charges = AsyncMock(side_effect=[history[:3], [current]])
+
+    await coordinator.async_refresh()
+
+    assert coordinator.api.async_get_charges.await_count == 2
+
+
+async def test_costs_are_unknown_until_the_account_is_loaded(hass, bypass_get_data):
+    hass.config.currency = "NOK"
+    entities = [
+        "sensor.psl_123456_total_cost",
+        "sensor.psl_123456_last_completed_charge_cost",
+    ]
+    with failing("async_get_user"):
+        coordinator = (await set_up(hass)).runtime_data
+    for entity_id in entities:
+        state = hass.states.get(entity_id)
+        assert state.state == STATE_UNKNOWN
+        assert state.attributes["formatted"] is None
+
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    for entity_id in entities:
+        state = hass.states.get(entity_id)
+        assert state.state != STATE_UNKNOWN
+        assert state.attributes["unit_of_measurement"] == "GBP"
+
+
+async def test_account_without_a_currency(hass, bypass_get_data):
+    hass.config.currency = "NOK"
+    account = UserFactory().build_user(USER_COMPLETE_FIXTURE)
+    account.account.currency = None
+    with patch(f"{CLIENT}.async_get_user", return_value=account):
+        await set_up(hass)
+
+    state = hass.states.get("sensor.psl_123456_total_cost")
+    assert state.state != STATE_UNKNOWN
+    assert state.attributes["unit_of_measurement"] == "NOK"

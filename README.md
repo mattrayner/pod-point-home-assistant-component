@@ -203,7 +203,7 @@ We populate two energy sensors for each pod connected to your account. These are
 
 For the built-in energy dashboard, add the `Total energy` sensor as a device. Add only one of the two energy sensors, or the same energy is counted twice.
 
-`Total energy`, `Total cost` and `Total charging time` show as unknown until the charge history has been loaded from Pod Point.
+`Total energy`, `Current session energy`, `Total cost` and `Total charging time` show as unknown until the charge history has been loaded from Pod Point.
 
 > *Note:* The Pod Point APIs perform some rounding on the kWh values returned meaning they may be sightly lower than the true energy consumed. We are unable to address this within the component.
 
@@ -213,6 +213,7 @@ In order to provide the `Total Cost` and `Last Completed Charge Cost` sensors, w
 
 * Energy use for each charge is rounded by Pod Point (see [Energy sensors](#energy-sensors) above) and energy costs are calculated on this rounded value.
 * Costs are shown in your Pod Point account's currency, or your Home Assistant currency if the account has none. Values are not converted.
+* Costs are unknown until your account has been loaded from Pod Point, as the currency is not known before then.
 * `Last Completed Charge Cost` is unknown when Pod Point give no cost for that charge.
 * You must set an accurate kWh cost within the Pod Point app (and keep this up to date if your provider/cost per kWh changes
 
@@ -344,7 +345,7 @@ The **Charging allowed** switch is replaced by the **Basic charging mode** selec
 `firmware.serial_number` and the `uid` of each of the `charge_schedules` are no longer attributes | Everyone | They identify your charger, and any Home Assistant user could read them
 Some entities have clearer names | Everyone | Existing installs keep their entity IDs. New installs get [different ones](#entity-names)
 Values which Pod Point have not given are unknown instead of 0: signal strength, last completed charge cost and balance. A negative balance is shown as it is | Everyone | A 0 looked like a real value
-`Total energy`, `Total cost` and `Total charging time` are unknown until the charge history has been loaded | Everyone | A partial total would be recorded as a real one
+`Total energy`, `Current session energy`, `Total cost` and `Total charging time` are unknown until the charge history has been loaded | Everyone | A partial total would be recorded as a real one
 Signal strength is in dBm instead of dB, and has long-term statistics | Anyone who enabled the sensor | dBm is the unit of the value Pod Point give
 `Total cost` has long-term statistics | Everyone | So that its history is kept
 The `.jpg` pod images are removed | Cards which use them | The `.png` images replace them

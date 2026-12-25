@@ -115,6 +115,10 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
         self._failing_requests: Set[str] = set()
         # Pods which Pod Point said are not Pod Home, so are only checked now and then
         self._not_pod_home: Set[int | None] = set()
+        # Pods which have been Pod Home, so are always checked
+        self._pod_home_ids: Set[int | None] = set()
+        # Replies in a row, by pod id, saying that the pod is not Pod Home
+        self._not_pod_home_replies: Dict[int | None, int] = {}
         # False until the history can be trusted, so totals are not reported as zero
         self.charges_loaded = False
         self._empty_histories = 0
@@ -305,10 +309,12 @@ Updated Charges: %s\nCombined Charges: %s",
         # Pod Point could not be reached, or reported a temporary server error
         except (ApiConnectionError, aiohttp.ClientError, TimeoutError) as exception:
             self.online = False
-            # Waiting longer than asked is fine, but never poll sooner than usual
+            # Waiting longer than asked is fine, but never poll sooner than usual.
+            # Before the first success, Home Assistant retries setup sooner anyway
             retry_after = getattr(exception, "retry_after", None)
             if (
-                retry_after is not None
+                cast(List[Pod] | None, self.data) is not None
+                and retry_after is not None
                 and self.update_interval is not None
                 and retry_after <= self.update_interval.total_seconds()
             ):
@@ -556,11 +562,13 @@ Updated Charges: %s\nCombined Charges: %s",
         # As with the home charges, an empty response does not replace what we have
         if all_charges and charges:
             self._fetched_charges = {}
-            # A charge still open with a page of newer ones is taken to be stuck
+            # An old charge still open with a page of newer ones is taken to be stuck
+            old = datetime.now(timezone.utc) - timedelta(days=7)
             self._stale_open_ids = {
                 charge.id
                 for charge in charges[self.charges_perpage_update :]
                 if charge.ends_at is None
+                and (charge.starts_at is None or charge.starts_at < old)
             }
 
         if charges:
@@ -796,19 +804,30 @@ Updated Charges: %s\nCombined Charges: %s",
     async def __async_update_smart_charging(
         self, pod: Pod, previous: Pod | None
     ) -> None:
-        fetched, status = await self.__async_optional(
-            "smart charging status",
-            pod,
-            self.api.async_get_smart_charging_status(pod=pod),
-        )
-        if not fetched:
-            pod.smart_charging_status = (
-                previous.smart_charging_status if previous else None
+        request = self.api.async_get_smart_charging_status(pod=pod)
+        # Which entities a pod gets depends on this, so without an earlier value a
+        # failure must fail the poll, for setup to be retried
+        if previous is None:
+            status = await request
+        else:
+            fetched, status = await self.__async_optional(
+                "smart charging status", pod, request
             )
-            return
+            if not fetched:
+                pod.smart_charging_status = previous.smart_charging_status
+                return
+
+        if status is not None:
+            self._pod_home_ids.add(pod.id)
+            self._not_pod_home.discard(pod.id)
+            self._not_pod_home_replies.pop(pod.id, None)
+        else:
+            # One such reply can be a mistake, so wait for a second
+            replies = self._not_pod_home_replies.get(pod.id, 0) + 1
+            self._not_pod_home_replies[pod.id] = replies
+            if replies < 2:
+                status = previous.smart_charging_status if previous else None
+            elif pod.id not in self._pod_home_ids:
+                self._not_pod_home.add(pod.id)
 
         pod.smart_charging_status = status
-        if status is None:
-            self._not_pod_home.add(pod.id)
-        else:
-            self._not_pod_home.discard(pod.id)

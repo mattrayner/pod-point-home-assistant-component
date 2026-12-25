@@ -15,7 +15,7 @@ from homeassistant.const import (
     UnitOfEnergy,
     UnitOfTime,
 )
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from podpointclient.charge_mode import ChargeMode
@@ -108,13 +108,22 @@ def _async_add_balance_later(
 ) -> None:
     """Add the balance once the account, which could not be fetched, has been."""
 
+    unsubscribe: list[CALLBACK_TYPE] = []
+
+    # Called once the balance is added, and again on unload. Home Assistant's own
+    # remover raises the second time
+    @callback
+    def remove_listener() -> None:
+        while unsubscribe:
+            unsubscribe.pop()()
+
     @callback
     def add_balance() -> None:
         if coordinator.user and coordinator.user.account:
             remove_listener()
             async_add_devices([PodPointAccountBalanceEntity(coordinator, entry)])
 
-    remove_listener = coordinator.async_add_listener(add_balance)
+    unsubscribe.append(coordinator.async_add_listener(add_balance))
     entry.async_on_unload(remove_listener)
 
 
@@ -424,7 +433,10 @@ class PodPointCurrentEnergySensor(PodPointTotalEnergySensor):
         return f"{super().unique_id}_current_charge_energy"
 
     @property
-    def native_value(self) -> float:
+    def native_value(self) -> float | None:
+        if not self.charges_loaded:
+            return None
+
         return self.pod.current_kwh
 
     @property
@@ -525,6 +537,16 @@ class PodPointCostEntity(PodPointEntity):
     """A cost, in the currency of the account."""
 
     _last_currency: str | None = None
+    _account_loaded = False
+
+    @property
+    def account_loaded(self) -> bool:
+        """Has the account been loaded? Until then the currency is only a guess."""
+        user = self.coordinator.user
+        if user and user.account:
+            self._account_loaded = True
+
+        return self._account_loaded
 
     @property
     def currency(self) -> str:
@@ -555,13 +577,15 @@ class PodPointTotalCostSensor(
     @property
     def extra_state_attributes(self) -> Dict[str, Any]:
         raw = self.pod.total_cost if self.charges_loaded else None
-        cost_as_pounds = None if raw is None else raw / 100
+        cost_as_pounds = None if raw is None or not self.account_loaded else raw / 100
 
         return {
             "raw": raw,
             "amount": cost_as_pounds,
             "currency": self.currency,
-            "formatted": (None if raw is None else f"{cost_as_pounds} {self.currency}"),
+            "formatted": (
+                None if cost_as_pounds is None else f"{cost_as_pounds} {self.currency}"
+            ),
         }
 
     @property
@@ -598,13 +622,15 @@ class PodPointLastCompleteChargeCostSensor(
     @property
     def extra_state_attributes(self) -> Dict[str, Any]:
         raw: int | None = getattr(self.pod, "last_charge_cost", None)
-        cost_as_pounds = None if raw is None else raw / 100
+        cost_as_pounds = None if raw is None or not self.account_loaded else raw / 100
 
         return {
             "raw": raw,
             "amount": cost_as_pounds,
             "currency": self.currency,
-            "formatted": (None if raw is None else f"{cost_as_pounds} {self.currency}"),
+            "formatted": (
+                None if cost_as_pounds is None else f"{cost_as_pounds} {self.currency}"
+            ),
         }
 
     @property

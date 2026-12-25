@@ -174,6 +174,9 @@
         "charge_mode_rejected": {
             "message": "Pod Point did not accept the charge mode update."
         },
+        "charge_now_unconfirmed": {
+            "message": "Pod Point did not confirm the boost. Check the charger's status before trying again."
+        },
         "charging_override_active": {
             "message": "Charging cannot be blocked while in manual mode or while a charge override is active."
         },

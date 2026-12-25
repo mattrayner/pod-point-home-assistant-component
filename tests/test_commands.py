@@ -65,7 +65,7 @@ async def test_unconfirmed_charge_now_is_an_error(hass, bypass_get_data):
         with pytest.raises(HomeAssistantError) as error:
             await charge_now(hass)
 
-    assert error.value.translation_key == "charge_mode_rejected"
+    assert error.value.translation_key == "charge_now_unconfirmed"
 
 
 async def test_only_the_commanded_pod_is_pending(hass, bypass_get_data):

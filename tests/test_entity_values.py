@@ -41,7 +41,9 @@ async def test_totals_are_unknown_until_charges_are_loaded(hass, bypass_get_data
     time = PodPointChargeTimeSensor(coordinator, Mock(), 0)
     energy.async_write_ha_state = Mock()
 
-    for entity in (energy, cost, time):
+    session = PodPointCurrentEnergySensor(coordinator, Mock(), 0)
+
+    for entity in (energy, cost, time, session):
         assert entity.native_value is None
     assert cost.extra_state_attributes["amount"] is None
     assert cost.extra_state_attributes["formatted"] is None

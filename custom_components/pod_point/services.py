@@ -220,7 +220,7 @@ async def handle_charge_now(
 
     if override is None:
         raise PodPointServiceException(
-            translation_domain=DOMAIN, translation_key="charge_mode_rejected"
+            translation_domain=DOMAIN, translation_key="charge_now_unconfirmed"
         )
 
 
