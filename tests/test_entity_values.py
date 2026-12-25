@@ -10,7 +10,7 @@ from homeassistant.components.sensor import SensorStateClass
 from homeassistant.data_entry_flow import FlowResultType
 from podpointclient.factories import ChargeFactory
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from .ha import MockConfigEntry
 
 from custom_components.pod_point.const import DOMAIN
 from custom_components.pod_point.diagnostics import async_get_config_entry_diagnostics

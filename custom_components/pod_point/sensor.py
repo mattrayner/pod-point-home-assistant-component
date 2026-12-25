@@ -561,9 +561,7 @@ class PodPointTotalCostSensor(
             "raw": raw,
             "amount": cost_as_pounds,
             "currency": self.currency,
-            "formatted": (
-                None if raw is None else f"{cost_as_pounds} {self.currency}"
-            ),
+            "formatted": (None if raw is None else f"{cost_as_pounds} {self.currency}"),
         }
 
     @property
@@ -606,9 +604,7 @@ class PodPointLastCompleteChargeCostSensor(
             "raw": raw,
             "amount": cost_as_pounds,
             "currency": self.currency,
-            "formatted": (
-                None if raw is None else f"{cost_as_pounds} {self.currency}"
-            ),
+            "formatted": (None if raw is None else f"{cost_as_pounds} {self.currency}"),
         }
 
     @property
