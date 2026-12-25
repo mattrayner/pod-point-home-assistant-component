@@ -102,9 +102,13 @@ async def test_charges(hass, pod_point):
     assert float(state(hass, "sensor.psl_123456_last_completed_charge_cost")) == 1
 
 
-async def test_updates(hass, pod_point, entity_registry_enabled_by_default):
-    entry = await set_up(hass)
+async def test_updates(hass, pod_point):
     signal = "sensor.psl_123456_signal_strength"
+    # Both sensors are off by default
+    with patch(
+        "homeassistant.helpers.entity.Entity.entity_registry_enabled_default", True
+    ):
+        entry = await set_up(hass)
     assert state(hass, signal) == "-47"
 
     # It is a decibel weaker in the reply for the next mode
