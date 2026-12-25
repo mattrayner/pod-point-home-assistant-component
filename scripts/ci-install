@@ -4,6 +4,9 @@ set -u
 
 for delay in 20 40 60 120 0; do
     python3 -m pip install "$@" && exit 0
+    if [ "$delay" -eq 0 ]; then
+        exit 1
+    fi
     echo "Could not install the requirements, trying again in ${delay}s"
     sleep "$delay"
 done

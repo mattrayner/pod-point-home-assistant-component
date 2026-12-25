@@ -9,6 +9,7 @@ from homeassistant.helpers.service_info import dhcp
 from homeassistant.core import HomeAssistant
 import pytest
 from podpointclient.errors import (
+    APIError,
     ApiConnectionError,
     ApiServerError,
     AuthError,
@@ -371,3 +372,101 @@ async def test_dhcp_ignored_entry_does_not_abort_discovery(hass: HomeAssistant):
     )
     assert aborted["type"] == FlowResultType.ABORT
     assert aborted["reason"] == "already_configured"
+
+
+@pytest.mark.parametrize(
+    "exception,expected_name",
+    [
+        (ApiServerError(503, "SECRET_BODY"), "ApiServerError"),
+        (APIError("SECRET_BODY", status=500), "APIError"),
+    ],
+)
+async def test_api_error_in_login_reports_cannot_connect(
+    hass, caplog, exception, expected_name
+):
+    """Any APIError (after auth/session/MFA) maps to cannot_connect and logs safely."""
+    flow = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+
+    with patch(
+        "podpointclient.client.PodPointClient.async_credentials_verified",
+        side_effect=exception,
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            flow["flow_id"], MOCK_CONFIG
+        )
+
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"] == {"base": "cannot_connect"}
+    assert (
+        f"Could not connect to Pod Point: {expected_name} (HTTP status {exception.status})"
+        in caplog.text
+    )
+    assert "SECRET_BODY" not in caplog.text
+    assert MOCK_CONFIG[CONF_PASSWORD] not in caplog.text
+
+
+@pytest.mark.parametrize("refresh_token", ["fresh-token", "", None])
+async def test_refresh_token_persisted_across_setup_reauth_reconfigure(
+    hass, refresh_token
+):
+    """Non-empty refresh tokens are saved on setup, reauth, and reconfigure."""
+
+    def make_client(**kwargs):
+        client = MagicMock()
+        client.email = kwargs["username"]
+        client.password = kwargs["password"]
+        client.auth.refresh_token = refresh_token
+        client.async_credentials_verified = AsyncMock(return_value=True)
+        return client
+
+    expected = {**MOCK_CONFIG}
+    if refresh_token:
+        expected[CONF_REFRESH_TOKEN] = refresh_token
+
+    with patch(
+        "custom_components.pod_point.config_flow.PodPointClient",
+        side_effect=make_client,
+    ):
+        flow = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_USER}
+        )
+        created = await hass.config_entries.flow.async_configure(
+            flow["flow_id"], MOCK_CONFIG
+        )
+
+    assert created["type"] == FlowResultType.CREATE_ENTRY
+    assert created["data"] == expected
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={**MOCK_CONFIG, CONF_REFRESH_TOKEN: "old-token"},
+        unique_id=MOCK_CONFIG[CONF_EMAIL],
+    )
+    entry.add_to_hass(hass)
+
+    with patch(
+        "custom_components.pod_point.config_flow.PodPointClient",
+        side_effect=make_client,
+    ):
+        entry.async_start_reauth(hass)
+        await hass.async_block_till_done()
+        reauth = hass.config_entries.flow.async_progress()[0]
+        reauth = await hass.config_entries.flow.async_configure(reauth["flow_id"], {})
+        reauth = await hass.config_entries.flow.async_configure(
+            reauth["flow_id"], MOCK_CONFIG
+        )
+    assert reauth["reason"] == "reauth_successful"
+    assert dict(entry.data) == expected
+
+    with patch(
+        "custom_components.pod_point.config_flow.PodPointClient",
+        side_effect=make_client,
+    ):
+        reconf = await entry.start_reconfigure_flow(hass)
+        reconf = await hass.config_entries.flow.async_configure(
+            reconf["flow_id"], MOCK_CONFIG
+        )
+    assert reconf["reason"] == "reconfigure_successful"
+    assert dict(entry.data) == expected

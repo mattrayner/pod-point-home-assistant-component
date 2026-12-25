@@ -58,13 +58,39 @@ def _is_pod_entity(entity: er.RegistryEntry, pod: Pod) -> bool:
 
 def _serial_numbers(pods: List[Pod]) -> Dict[str, str]:
     """PPID to serial number, for the serial numbers which identify one pod."""
+    ppids = {pod.ppid for pod in pods if pod.ppid}
     serials = {
         pod.ppid: pod.firmware.serial_number
         for pod in pods
         if pod.ppid and pod.firmware and pod.firmware.serial_number
     }
     counts = Counter(serials.values())
-    return {ppid: serial for ppid, serial in serials.items() if counts[serial] == 1}
+    return {
+        ppid: serial
+        for ppid, serial in serials.items()
+        if counts[serial] == 1 and (serial not in ppids or serial == ppid)
+    }
+
+
+def _registered_identifiers(device: dr.DeviceEntry, ppid: str) -> List[str]:
+    """Non-null identifiers on a device, preferring non-PPID identifiers over PPID."""
+    return sorted(
+        (identifier for identifier in _identifiers(device) if identifier is not None),
+        key=lambda identifier: (identifier == ppid, identifier),
+    )
+
+
+def _keep_existing_identifier(
+    device_registry: dr.DeviceRegistry,
+    kept: dr.DeviceEntry,
+    ppid: str,
+    targets: Dict[str, str],
+) -> None:
+    """Keep a device's current identifier when another entry owns the target."""
+    if kept.name != ppid:
+        device_registry.async_update_device(kept.id, name=ppid)
+    if existing := _registered_identifiers(kept, ppid):
+        targets[ppid] = existing[0]
 
 
 @callback
@@ -168,15 +194,7 @@ def async_migrate_devices(
             )
         ]
 
-        registered = (
-            sorted(
-                identifier
-                for identifier in _identifiers(candidates[0])
-                if identifier is not None
-            )
-            if candidates
-            else []
-        )
+        registered = _registered_identifiers(candidates[0], ppid) if candidates else []
         targets[ppid] = serial or (registered[0] if registered else ppid)
 
         if candidates:
@@ -217,16 +235,35 @@ def async_migrate_devices(
         ):
             async_remove_from_entry(device_registry, by_id[device_id], entry.entry_id)
 
+    collision_error = getattr(dr, "DeviceIdentifierCollisionError", None)
     for ppid, device_id in keepers.items():
         kept = device_registry.async_get(device_id)
-        assert kept is not None
+        assert isinstance(kept, dr.DeviceEntry)
         wanted = {
             identifier for identifier in kept.identifiers if identifier[0] != DOMAIN
         } | {(DOMAIN, targets[ppid])}
         if wanted != kept.identifiers or kept.name != ppid:
-            device_registry.async_update_device(
-                device_id, new_identifiers=wanted, name=ppid
-            )
+            if (
+                wanted != kept.identifiers
+                and getattr(kept, "config_entry_id", None) is None
+                and (
+                    colliding := device_registry.async_get_device(
+                        identifiers={(DOMAIN, targets[ppid])}
+                    )
+                )
+                is not None
+                and colliding.id != device_id
+            ):
+                _keep_existing_identifier(device_registry, kept, ppid, targets)
+                continue
+            try:
+                device_registry.async_update_device(
+                    device_id, new_identifiers=wanted, name=ppid
+                )
+            except Exception as err:
+                if collision_error is None or not isinstance(err, collision_error):
+                    raise
+                _keep_existing_identifier(device_registry, kept, ppid, targets)
 
     return targets
 
@@ -245,23 +282,29 @@ def _async_carry_over(
     # Home Assistant refuses to copy it
     areas = ar.async_get(device_registry.hass)
     label_registry = lr.async_get(device_registry.hass)
-    area_id = keeper.area_id or next(
-        (
-            device.area_id
-            for device in donors
-            if device.area_id and areas.async_get_area(device.area_id)
-        ),
+
+    def valid_area(device: dr.DeviceEntry) -> str | None:
+        if device.area_id and areas.async_get_area(device.area_id):
+            return device.area_id
+        return None
+
+    def valid_labels(device: dr.DeviceEntry) -> Set[str]:
+        return {
+            label for label in device.labels if label_registry.async_get_label(label)
+        }
+
+    area_id = valid_area(keeper) or next(
+        (area for device in donors if (area := valid_area(device))),
         None,
     )
     # A shared device's name only suits the pod which keeps it
     name_by_user = keeper.name_by_user or next(
         (device.name_by_user for device in duplicates if device.name_by_user), None
     )
-    donor_labels = (
-        {label for label in device.labels if label_registry.async_get_label(label)}
-        for device in donors
+    labels = valid_labels(keeper) or next(
+        (donor_labels for device in donors if (donor_labels := valid_labels(device))),
+        set(),
     )
-    labels = keeper.labels or next((found for found in donor_labels if found), set())
     disabled_by = keeper.disabled_by
     # Only a keeper which was not in use takes on the disabled state
     if not entities.get(keeper.id) and any(
@@ -269,6 +312,14 @@ def _async_carry_over(
         for device in donors
     ):
         disabled_by = disabled_by or dr.DeviceEntryDisabler.USER
+
+    if not donors and (
+        area_id == keeper.area_id
+        and name_by_user == keeper.name_by_user
+        and labels == keeper.labels
+        and disabled_by == keeper.disabled_by
+    ):
+        return
 
     device_registry.async_update_device(
         keeper.id,

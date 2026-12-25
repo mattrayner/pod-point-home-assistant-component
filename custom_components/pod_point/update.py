@@ -91,8 +91,11 @@ class PodUpdateEntity(PodPointEntity, UpdateEntity):
     @property
     def has_update(self) -> bool:
         """Home Assistant 2026.11+ asks this instead of comparing the versions."""
-        return self.pod.firmware is not None and bool(
-            self.pod.firmware.update_available
+        return (
+            self.installed_version is not None
+            and self.latest_version is not None
+            and self.pod.firmware is not None
+            and bool(self.pod.firmware.update_available)
         )
 
     @property
@@ -109,10 +112,11 @@ class PodUpdateEntity(PodPointEntity, UpdateEntity):
         if self.pod.firmware is None:
             return None
 
+        pod_name = self.pod.ppid or "your pod"
         return (
-            f"A firmware update is available for {self.pod.ppid}."
+            f"A firmware update is available for {pod_name}."
             "\n\nExternal updating is not supported by the Pod Point APIs,"
             " please check the Pod Point mobile app for next steps."
             if self.pod.firmware.update_available
-            else f"{self.pod.ppid} is up to date!"
+            else f"{pod_name} is up to date!"
         )

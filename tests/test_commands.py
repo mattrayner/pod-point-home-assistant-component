@@ -356,7 +356,26 @@ async def test_account_deleted_during_a_check(hass, bypass_get_data, caplog):
     assert not ir.async_get(hass).issues
 
 
-@pytest.mark.parametrize("hours", [1.5, 0.5, "1.5", "soon", None, True, False])
+@pytest.mark.parametrize(
+    "hours",
+    [
+        1.5,
+        0.5,
+        "1.5",
+        "24.00000000000000001",
+        10**400,
+        float("inf"),
+        float("-inf"),
+        float("nan"),
+        "inf",
+        "nan",
+        "1e10000",
+        "soon",
+        None,
+        True,
+        False,
+    ],
+)
 async def test_charge_now_refuses_what_is_not_a_whole_number(
     hass, bypass_get_data, hours
 ):

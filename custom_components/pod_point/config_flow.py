@@ -16,7 +16,7 @@ from homeassistant.helpers.selector import (
 )
 from podpointclient.client import PodPointClient
 from podpointclient.errors import (
-    ApiConnectionError,
+    APIError,
     AuthError,
     MfaError,
     MfaRequired,
@@ -28,6 +28,7 @@ from .const import (
     CONF_EMAIL,
     CONF_HTTP_DEBUG,
     CONF_PASSWORD,
+    CONF_REFRESH_TOKEN,
     DEFAULT_HTTP_DEBUG,
     DOMAIN,
     PLATFORMS,
@@ -99,7 +100,13 @@ class PodPointFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             # the SMS code, so two-step verification cannot be completed.
             self._errors["base"] = "mfa_unsupported"
             return await self._show_config_form(email)
-        except ApiConnectionError as exception:
+        except AuthError:
+            self._errors["base"] = "auth"
+            return await self._show_config_form(email)
+        except SessionError:
+            self._errors["base"] = "session"
+            return await self._show_config_form(email)
+        except APIError as exception:
             # Only the type and status: the message can hold a response body
             _LOGGER.warning(
                 "Could not connect to Pod Point: %s (HTTP status %s)",
@@ -107,12 +114,6 @@ class PodPointFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
                 exception.status,
             )
             self._errors["base"] = "cannot_connect"
-            return await self._show_config_form(email)
-        except AuthError:
-            self._errors["base"] = "auth"
-            return await self._show_config_form(email)
-        except SessionError:
-            self._errors["base"] = "session"
             return await self._show_config_form(email)
         except Exception as exception:  # pylint: disable=broad-except
             # Only the type: the message can hold a response body
@@ -131,6 +132,11 @@ class PodPointFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
         self, client: PodPointClient
     ) -> config_entries.ConfigFlowResult:
         data = {CONF_EMAIL: client.email, CONF_PASSWORD: client.password}
+        if (
+            isinstance(refresh_token := client.auth.refresh_token, str)
+            and refresh_token
+        ):
+            data[CONF_REFRESH_TOKEN] = refresh_token
         if entry := self._existing_entry():
             # Reload explicitly: the entry's update listener only reloads on
             # options changes, so that saving a refresh token does not reload.

@@ -1,6 +1,8 @@
 """Services for the Pod Point integration."""
 
+from decimal import Decimal, InvalidOperation
 import logging
+import math
 from typing import Any, List
 
 from homeassistant.config_entries import ConfigEntryState
@@ -39,13 +41,24 @@ def _whole_number(value: Any) -> int:
     """Refuse fractions, as dropping them would make the charge shorter than asked."""
     if isinstance(value, bool):
         raise vol.Invalid("expected a whole number")
-    try:
-        number = float(value)
-    except (TypeError, ValueError) as exception:
-        raise vol.Invalid("expected a whole number") from exception
-    if not number.is_integer():
-        raise vol.Invalid("expected a whole number")
-    return int(number)
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        if not math.isfinite(value) or not value.is_integer():
+            raise vol.Invalid("expected a whole number")
+        return int(value)
+    if isinstance(value, str):
+        try:
+            number = Decimal(value)
+        except InvalidOperation as exception:
+            raise vol.Invalid("expected a whole number") from exception
+        if not number.is_finite() or number != number.to_integral_value():
+            raise vol.Invalid("expected a whole number")
+        try:
+            return int(number)
+        except (ValueError, OverflowError) as exception:
+            raise vol.Invalid("expected a whole number") from exception
+    raise vol.Invalid("expected a whole number")
 
 
 @callback

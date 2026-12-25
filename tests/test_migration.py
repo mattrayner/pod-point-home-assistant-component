@@ -321,3 +321,124 @@ async def test_stored_null_identifier_loads(hass, hass_storage):
     await loaded.async_load()
 
     assert loaded.async_get(device.id).identifiers == {(DOMAIN, None)}
+
+
+@pytest.mark.skipif(
+    hasattr(dr.DeviceEntry, "config_entry_id"),
+    reason="Devices do not share identifiers across config entries on HA 2026.12+",
+)
+async def test_multi_account_identifier_collision_keeps_existing_identifier(hass):
+    other = MockConfigEntry(
+        domain=DOMAIN,
+        data={**MOCK_CONFIG, "email": "other@example.com"},
+        entry_id="other",
+    )
+    other.add_to_hass(hass)
+    registry = dr.async_get(hass)
+    other_device = registry.async_get_or_create(
+        config_entry_id="other", identifiers={(DOMAIN, SERIAL)}, name=PPID
+    )
+
+    entry = add_entry(hass)
+    mine = add_device(hass, PPID, name="old-name")
+
+    result = async_migrate_devices(hass, entry, [build_pod(serial=SERIAL)])
+
+    assert result == {PPID: PPID}
+    kept = registry.async_get(mine.id)
+    assert kept.identifiers == {(DOMAIN, PPID)}
+    assert kept.name == PPID
+    assert registry.async_get(other_device.id).identifiers == {(DOMAIN, SERIAL)}
+
+
+async def test_collision_error_on_update_keeps_existing_identifier(hass):
+    entry = add_entry(hass)
+    registry = dr.async_get(hass)
+    mine = add_device(hass, PPID, name="old-name")
+    original_update = registry.async_update_device
+
+    def fail_on_new_identifiers(device_id, **kwargs):
+        if "new_identifiers" in kwargs:
+            raise dr.DeviceIdentifierCollisionError(kwargs["new_identifiers"], mine)
+        return original_update(device_id, **kwargs)
+
+    with patch.object(
+        registry, "async_update_device", side_effect=fail_on_new_identifiers
+    ):
+        result = async_migrate_devices(hass, entry, [build_pod(serial=SERIAL)])
+
+    assert result == {PPID: PPID}
+    kept = registry.async_get(mine.id)
+    assert kept.identifiers == {(DOMAIN, PPID)}
+    assert kept.name == PPID
+
+
+@pytest.mark.parametrize("with_donor", [False, True])
+async def test_deleted_areas_and_labels_on_keeper_do_not_crash(hass, with_donor):
+    entry = add_entry(hass)
+    keeper = add_device(hass, SERIAL)
+    leave_dangling(hass, keeper, area_id="deleted", labels={"deleted"})
+    expected_area = None
+    expected_labels = set()
+    if with_donor:
+        expected_area = "garage"
+        expected_labels = {lr.async_get(hass).async_create("Charger").label_id}
+        donor = add_device(hass, PPID, area_id=expected_area, labels=expected_labels)
+        add_entity(hass, donor, f"{PREFIX}_status")
+
+    result = async_migrate_devices(hass, entry, [build_pod(serial=SERIAL)])
+
+    assert result == {PPID: SERIAL}
+    migrated = dr.async_get(hass).async_get(keeper.id)
+    assert migrated.area_id == expected_area
+    assert migrated.labels == expected_labels
+
+
+async def test_carry_over_skips_update_when_no_donors_and_unchanged(hass):
+    entry = add_entry(hass)
+    label = lr.async_get(hass).async_create("Charger").label_id
+    add_device(hass, SERIAL, area_id="garage", labels={label})
+    registry = dr.async_get(hass)
+
+    with patch.object(
+        registry, "async_update_device", wraps=registry.async_update_device
+    ) as update_device:
+        async_migrate_devices(hass, entry, [build_pod(serial=SERIAL)])
+
+    update_device.assert_not_called()
+
+
+async def test_non_ppid_identifier_preferred_over_ppid_without_firmware(hass):
+    entry = add_entry(hass)
+    registry = dr.async_get(hass)
+    device = add_device(hass, PPID)
+    registry.async_update_device(
+        device.id, new_identifiers={(DOMAIN, PPID), (DOMAIN, "ZZZ-999")}
+    )
+
+    result = async_migrate_devices(hass, entry, [build_pod()])
+
+    assert result == {PPID: "ZZZ-999"}
+    assert registry.async_get(device.id).identifiers == {(DOMAIN, "ZZZ-999")}
+
+
+async def test_serial_matching_another_pods_ppid_does_not_steal_device(hass):
+    entry = add_entry(hass)
+    dev_1 = add_device(hass, PPID, name=PPID)
+    add_entity(hass, dev_1, f"{PREFIX}_status")
+    dev_2 = add_device(hass, "PSL-2", name="PSL-2")
+    add_entity(hass, dev_2, f"{DOMAIN}_2_PSL-2_status")
+
+    result = async_migrate_devices(
+        hass, entry, [build_pod(1, serial="PSL-2"), build_pod(2, serial=None)]
+    )
+
+    assert result == {PPID: PPID, "PSL-2": "PSL-2"}
+    registry = dr.async_get(hass)
+    assert registry.async_get(dev_1.id).identifiers == {(DOMAIN, PPID)}
+    assert registry.async_get(dev_2.id).identifiers == {(DOMAIN, "PSL-2")}
+    entity_registry = er.async_get(hass)
+    entities = er.async_entries_for_config_entry(entity_registry, "test")
+    by_uid = {e.unique_id: e.device_id for e in entities}
+    assert by_uid[f"{PREFIX}_status"] == dev_1.id
+    assert by_uid[f"{DOMAIN}_2_PSL-2_status"] == dev_2.id

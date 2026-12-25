@@ -162,9 +162,9 @@ Except on Pod Home chargers, a day whose schedule is switched off, or which has 
 
 Turning the switch off enables a charging schedule on your pod, and turning it on disables that schedule. A schedule is the window during which charging **is** allowed.
 
-If your pod has one schedule for each of the seven days, each day keeps its own start and end times (including overnight windows such as 23:00 to 07:00). Otherwise the times of the first schedule are applied to all seven days. This means:
+If your pod has one schedule for each of the seven days, and each has start and end times, each day keeps its own start and end times (including overnight windows such as 23:00 to 07:00). Otherwise the times of the first schedule are applied to all seven days. This means:
 
-* Turning the switch off also switches on the schedule of any day which was off, so that day no longer allows charging at any time. Turning it back on switches every day off.
+* Turning the switch off also switches on the schedule of any day which was off, so that day no longer allows charging outside its schedule window. Turning it back on switches every day off.
 * Turning the switch off only blocks charging **outside** the scheduled window. During the window charging is still allowed, and the switch will show as on again.
 * If your pod has no schedule times, a window of 00:00:00 to 00:00:01 is used, which blocks charging for all but one second a day.
 * Without a schedule for every day, different times on different days are replaced by those of the first schedule.
