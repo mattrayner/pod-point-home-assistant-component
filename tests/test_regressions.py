@@ -13,7 +13,7 @@ from podpointclient.factories import ChargeFactory, FirmwareFactory, PodFactory
 from podpointclient.pod import Firmware
 from podpointclient.schedule import Schedule, ScheduleStatus
 import pytest
-from pytest_homeassistant_custom_component.common import (
+from .ha import (
     MockConfigEntry,
     async_fire_time_changed,
 )

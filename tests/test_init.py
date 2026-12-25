@@ -3,7 +3,7 @@
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.exceptions import ConfigEntryAuthFailed
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from .ha import MockConfigEntry
 
 from custom_components.pod_point import (
     PodPointDataUpdateCoordinator,
@@ -18,7 +18,7 @@ from .const import MOCK_CONFIG
 
 # We can pass fixtures as defined in conftest.py to tell pytest to use the fixture
 # for a given test. We can also leverage fixtures and mocks that are available in
-# Home Assistant using the pytest_homeassistant_custom_component plugin.
+# Home Assistant using the Home Assistant test plugin (see ha.py).
 # Assertions allow you to verify that the return value of whatever is on the left
 # side of the assertion matches with the right side.
 @pytest.mark.asyncio

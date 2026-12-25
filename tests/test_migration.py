@@ -5,7 +5,7 @@ from unittest.mock import patch
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from podpointclient.factories import FirmwareFactory, PodFactory
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from .ha import MockConfigEntry
 
 from custom_components.pod_point import async_remove_config_entry_device
 from custom_components.pod_point.const import DOMAIN

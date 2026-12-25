@@ -16,7 +16,7 @@ from podpointclient.errors import (
     MfaRequired,
     SessionError,
 )
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from .ha import MockConfigEntry
 
 from custom_components.pod_point.const import (
     BINARY_SENSOR,

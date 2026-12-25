@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from homeassistant.helpers import device_registry as dr
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from .ha import MockConfigEntry
 
 from custom_components.pod_point.const import (
     DOMAIN,
