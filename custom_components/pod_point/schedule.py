@@ -139,9 +139,12 @@ def _format_hhmm(value: str | None) -> str:
 def _is_blocking(sched: Schedule) -> bool:
     """Is this a window which only exists to block charging?"""
     start, end = _parse_time(sched.start_time), _parse_time(sched.end_time)
-    if start is None or end is None or sched.start_day != sched.end_day:
+    start_day = _day(sched.start_day)
+    if start is None or end is None or start_day is None:
         return False
+    days = ((_day(sched.end_day) or start_day) - start_day) % 7
     length = datetime.combine(date.min, end) - datetime.combine(date.min, start)
+    length += timedelta(days=days)
     return timedelta(0) < length <= BLOCKING_WINDOW
 
 
@@ -167,9 +170,11 @@ def _summarize_schedules(
             active_entries.append(sched)
 
     if not active_entries:
-        return entries, "Off"
+        known = all(sched.is_active is False for sched in schedules)
+        return entries, "Off" if known else "Unknown"
 
-    if all(_is_blocking(sched) for sched in active_entries):
+    active_entries = [sched for sched in active_entries if not _is_blocking(sched)]
+    if not active_entries:
         if not open_days:
             return entries, "Blocked"
         blocked = ", ".join(
@@ -261,8 +266,9 @@ def _expand_windows(
 
             start_utc = _to_utc_clamped(start_date, start_t, tz)
             end_utc = _to_utc_clamped(end_date, end_t, tz)
-            # Skipped entirely by the clocks going forward
-            if end_utc <= start_utc:
+            # Only there to block charging, or skipped by the clocks going forward. Left
+            # out before windows are joined, so that it does not make another one longer
+            if end_utc - start_utc <= BLOCKING_WINDOW:
                 continue
 
             windows.append((start_utc, end_utc))
@@ -271,9 +277,7 @@ def _expand_windows(
     merged: list[tuple[datetime, datetime]] = []
     for start_utc, end_utc in sorted(windows):
         if merged and start_utc <= merged[-1][1]:
-            # One which only blocks charging does not make the one before it longer
-            if end_utc - start_utc > BLOCKING_WINDOW:
-                merged[-1] = (merged[-1][0], max(merged[-1][1], end_utc))
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end_utc))
         else:
             merged.append((start_utc, end_utc))
     return merged
@@ -366,17 +370,6 @@ def compute_charging_availability(
         )
 
     windows = _expand_windows(raw_schedules, now_local, tz, open_days)
-    if not windows:
-        return ChargingAvailability(
-            available=False,
-            available_from=None,
-            available_to=None,
-            source="schedule",
-            reason="Outside active charging schedule",
-            schedules=schedule_entries,
-            schedule_summary=schedule_summary,
-        )
-
     # Joined up all week, so any end would only be that of the weeks we looked at. A
     # window of a week can also have a gap either side of it when the clocks go back
     if len(windows) == 1 and windows[0][1] - windows[0][0] >= timedelta(days=7):
@@ -390,12 +383,12 @@ def compute_charging_availability(
             schedule_summary=schedule_summary,
         )
 
-    windows = [each for each in windows if each[1] - each[0] > BLOCKING_WINDOW]
     for start, end in windows:
         if start <= now_utc < end:
             start_local, end_local = start.astimezone(tz), end.astimezone(tz)
             days = ("", "")
-            if end - start > timedelta(days=1):
+            nights = (end_local.date() - start_local.date()).days
+            if nights > 1 or (nights == 1 and end_local.time() >= start_local.time()):
                 days = (
                     f"{DAY_SHORT[start_local.isoweekday()]} ",
                     f"{DAY_SHORT[end_local.isoweekday()]} ",
@@ -431,9 +424,9 @@ def compute_charging_availability(
         available_to=None,
         source="schedule",
         reason=(
-            "Outside active charging schedule"
-            if windows
-            else "Charging is blocked by the schedule"
+            "Charging is blocked by the schedule"
+            if schedule_summary.startswith("Blocked")
+            else "Outside active charging schedule"
         ),
         schedules=schedule_entries,
         schedule_summary=schedule_summary,
@@ -443,14 +436,17 @@ def compute_charging_availability(
 def next_availability_change(pod: Pod, now: datetime) -> datetime | None:
     """When charging next becomes available or unavailable, if that is known.
 
-    Also at midnight if some days have no schedule, as the reason names today.
+    Also at midnight between a day with a schedule and one without, as the reason
+    says which today is.
     """
     info = compute_charging_availability(pod, now)
     moments = [info.available_from, info.available_to]
-    if info.source == "schedule" and _open_days(pod):
-        tz = _pod_tz(pod)
-        tomorrow = now.astimezone(tz).date() + timedelta(days=1)
-        moments.append(_to_utc_clamped(tomorrow, time.min, tz))
+    if info.source == "schedule" and info.available and info.available_to is not None:
+        tz, open_days = _pod_tz(pod), _open_days(pod)
+        today = now.astimezone(tz).date()
+        tomorrow = today + timedelta(days=1)
+        if (today.isoweekday() in open_days) != (tomorrow.isoweekday() in open_days):
+            moments.append(_to_utc_clamped(tomorrow, time.min, tz))
     return min(
         (moment for moment in moments if moment is not None and moment > now),
         default=None,

@@ -435,3 +435,72 @@ def test_reason_is_updated_at_midnight_after_an_open_day():
     assert before.available is after.available is True
     assert before.reason.startswith("No schedule is active today")
     assert after.reason == "Inside active schedule window (Tue 00:00–Wed 06:00)"
+
+
+def _window(day, start, end_day, end, active=True):
+    return Schedule(
+        uid=f"{day}-{start}",
+        start_day=day,
+        start_time=start,
+        end_day=end_day,
+        end_time=end,
+        status=ScheduleStatus(is_active=active),
+    )
+
+
+def _pod(*windows, timezone_name="UTC"):
+    pod = Pod(data={"ppid": "PSL-1", "timezone": timezone_name})
+    pod.charge_schedules = list(windows)
+    return pod
+
+
+def test_blocking_window_before_another_does_not_lengthen_it():
+    off = [_window(day, "01:00:00", day, "02:00:00", False) for day in range(2, 8)]
+    pod = _pod(_window(1, "23:59:59", 2, "00:00:00"), *off)
+    now = datetime(2026, 12, 21, 23, 59, 59, tzinfo=timezone.utc)
+
+    info = compute_charging_availability(pod, now=now)
+    assert info.available is False
+    assert info.available_from == now + timedelta(seconds=1)
+    assert info.schedule_summary == "Blocked Mon"
+
+
+def test_summary_leaves_out_blocking_windows():
+    blocked = [_window(str(day), "00:00:00", day, "00:00:01") for day in range(1, 6)]
+    now = datetime(2026, 12, 21, 12, tzinfo=timezone.utc)
+
+    def summary(*windows):
+        pod = _pod(*windows)
+        return compute_charging_availability(pod, now=now).schedule_summary
+
+    assert summary(*blocked) == "Blocked Mon, Tue, Wed, Thu, Fri"
+    assert summary(*blocked, _window(6, "01:00:00", 6, "05:00:00")) == "Sat 01:00–05:00"
+    unknown = _window(1, "01:00:00", 1, "05:00:00", None)
+    assert summary(unknown) == "Unknown"
+
+
+@pytest.mark.parametrize(
+    "window,now,expected",
+    [
+        # A day of 25 hours, a night an hour short, and exactly a day
+        ((7, "00:00:00", 7, "23:30:00"), (10, 25), "(00:00–23:30)"),
+        ((6, "23:00:00", 7, "23:30:00"), (3, 29), "(Sat 23:00–Sun 23:30)"),
+        ((6, "23:00:00", 7, "23:00:00"), (12, 20), "(Sat 23:00–Sun 23:00)"),
+        ((6, "23:00:00", 7, "13:00:00"), (12, 20), "(23:00–13:00)"),
+    ],
+)
+def test_reason_names_the_days_only_when_needed(window, now, expected):
+    others = [_window(day, "01:00:00", day, "02:00:00") for day in range(1, 8)]
+    pod = _pod(_window(*window), *others, timezone_name="Europe/London")
+    now = datetime(2026, *now, 12, tzinfo=timezone.utc)
+
+    info = compute_charging_availability(pod, now=now)
+    assert info.reason == f"Inside active schedule window {expected}"
+
+
+def test_no_update_at_midnight_between_open_days():
+    pod = _legacy([1])
+    now = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
+    sunday = datetime(2026, 12, 27, tzinfo=timezone.utc)
+
+    assert next_availability_change(pod, now) == sunday + timedelta(days=1)

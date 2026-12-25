@@ -204,7 +204,7 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
 
             # Fetch connection status data for pods
             new_pods_by_id = await self.__async_update_pod_connection_status(
-                new_pods_by_id, slow_poll, quick
+                new_pods_by_id, slow_poll, quick, after_command
             )
 
             # Determine if we should fetch for all charges, or just the most recent for a user.
@@ -806,7 +806,11 @@ Updated Charges: %s\nCombined Charges: %s",
         return new_pods_by_id
 
     async def __async_update_pod_connection_status(
-        self, new_pods_by_id: Dict[int | None, Pod], slow_poll: bool, quick: bool
+        self,
+        new_pods_by_id: Dict[int | None, Pod],
+        slow_poll: bool,
+        quick: bool,
+        after_command: bool,
     ) -> Dict[int | None, Pod]:
         _LOGGER.debug("=== POD CONNECTION STATUS UPDATE ===")
 
@@ -840,7 +844,7 @@ Updated Charges: %s\nCombined Charges: %s",
                     pod.charging_state = pod.charging_state.lower().replace("_", "-")
 
             if slow_poll or pod.id not in self._not_pod_home:
-                await self.__async_update_smart_charging(pod, previous, quick)
+                await self.__async_update_smart_charging(pod, previous, after_command)
 
             # Pod Home status changed since setup, so entities need to be recreated
             if (
@@ -884,7 +888,7 @@ Updated Charges: %s\nCombined Charges: %s",
         return new_pods_by_id
 
     async def __async_update_smart_charging(
-        self, pod: Pod, previous: Pod | None, quick: bool
+        self, pod: Pod, previous: Pod | None, after_command: bool
     ) -> None:
         request = self.api.async_get_smart_charging_status(pod=pod)
         # Which entities a pod gets depends on this, so without an earlier value a
@@ -907,7 +911,7 @@ Updated Charges: %s\nCombined Charges: %s",
             # One such reply can be a mistake, so wait for a second. Checks after commands
             # are only seconds apart, so the same mistake could be behind several of them
             replies = self._not_pod_home_replies.get(pod.id, 0)
-            if not quick:
+            if not after_command:
                 replies += 1
                 self._not_pod_home_replies[pod.id] = replies
             if replies < 2:

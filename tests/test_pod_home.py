@@ -247,7 +247,8 @@ async def test_leaving_pod_home_reloads(hass, pod_home):
         assert hass.states.get("switch.psl_123456_charging_allowed") is not None
 
 
-async def test_commands_do_not_confirm_leaving_pod_home(hass, pod_home):
+@pytest.mark.parametrize("charges_loaded", [True, False])
+async def test_commands_do_not_confirm_leaving_pod_home(hass, pod_home, charges_loaded):
     """Their checks are only seconds apart, so can all get the same mistaken reply"""
     with patch(
         f"{CLIENT}.async_get_all_pods",
@@ -259,6 +260,8 @@ async def test_commands_do_not_confirm_leaving_pod_home(hass, pod_home):
         pod_home[0].return_value = None
         await coordinator.async_refresh()
         for _ in range(3):
+            # Without charges, as on a new account, the check is not a light one
+            coordinator.charges_loaded = charges_loaded
             await coordinator.async_command_sent(coordinator.data[0])
         await hass.async_block_till_done()
 
