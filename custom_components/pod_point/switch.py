@@ -1,6 +1,5 @@
 """Switch platform for pod_point."""
 
-from datetime import datetime, timezone
 import logging
 from typing import Any
 
@@ -28,10 +27,6 @@ async def async_setup_entry(
 ) -> None:
     """Setup sensor platform."""
     coordinator: PodPointDataUpdateCoordinator = entry.runtime_data
-    # Handle coordinator offline on boot - no data will be populated
-    if coordinator.online is False:
-        return
-
     switches: list[SwitchEntity] = []
 
     for i, pod in enumerate(coordinator.data):
@@ -59,8 +54,7 @@ class PodPointChargingAllowedSwitch(PodPointEntity, SwitchEntity):
                 translation_domain=DOMAIN, translation_key="schedule_rejected"
             )
 
-        self.coordinator.last_message_at = datetime.now(timezone.utc)
-        await self.coordinator.async_request_refresh()
+        await self.coordinator.async_command_sent(self.pod)
 
     async def async_turn_off(
         self, **kwargs: Any
@@ -81,8 +75,7 @@ class PodPointChargingAllowedSwitch(PodPointEntity, SwitchEntity):
                 translation_domain=DOMAIN, translation_key="schedule_rejected"
             )
 
-        self.coordinator.last_message_at = datetime.now(timezone.utc)
-        await self.coordinator.async_request_refresh()
+        await self.coordinator.async_command_sent(self.pod)
 
     @property
     def unique_id(self) -> str:
@@ -114,8 +107,7 @@ class PodPointChargeModeSwitch(PodPointEntity, SwitchEntity):
 
     async def __async_after_charge_mode_change(self, accepted: bool) -> None:
         # Refresh even if unconfirmed, as the change may still have been made
-        self.coordinator.last_message_at = datetime.now(timezone.utc)
-        await self.coordinator.async_request_refresh()
+        await self.coordinator.async_command_sent(self.pod)
 
         if not accepted:
             raise HomeAssistantError(

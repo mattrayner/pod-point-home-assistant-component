@@ -1,6 +1,5 @@
 """Select platform for pod_point."""
 
-from datetime import datetime, timezone
 import logging
 
 from homeassistant.components.select import SelectEntity
@@ -28,9 +27,6 @@ async def async_setup_entry(
 ) -> None:
     """Set up select platform."""
     coordinator: PodPointDataUpdateCoordinator = entry.runtime_data
-    if coordinator.online is False:
-        return
-
     selects: list[SelectEntity] = []
     for index, pod in enumerate(coordinator.data):
         if pod.is_pod_home:
@@ -91,8 +87,7 @@ class PodPointBasicChargeModeSelect(PodPointEntity, SelectEntity):
             raise ValueError(f"Unsupported basic charge mode option: {option}")
 
         # Refresh even if unconfirmed, as the change may still have been made
-        self.coordinator.last_message_at = datetime.now(timezone.utc)
-        await self.coordinator.async_request_refresh()
+        await self.coordinator.async_command_sent(self.pod)
 
         if not accepted:
             raise HomeAssistantError(

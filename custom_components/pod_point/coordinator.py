@@ -62,6 +62,11 @@ def failure_reason(exception: Exception) -> str:
     return f"unexpected reply, status {status}"
 
 
+def _is_blocked(exception: Exception) -> bool:
+    """Has Pod Point asked us to stop sending requests?"""
+    return isinstance(exception, ApiServerError) and exception.status in (403, 429)
+
+
 class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
     """Class to manage fetching data from the API."""
 
@@ -107,7 +112,8 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
         self.firmware_refresh = 1  # Initial refresh will be a firmware refresh too, ensuring we pull firmware for all pods at startup
         self.user: User | None = None
         self._newest_charge_id: int | None = None  # From any location, to page back to
-        self.last_message_at = datetime(1970, 1, 1, tzinfo=timezone.utc)
+        # When each pod, by id, was last sent a command
+        self.command_sent_at: Dict[int | None, datetime] = {}
 
         super().__init__(
             hass,
@@ -338,10 +344,17 @@ Updated Charges: %s\nCombined Charges: %s",
                 translation_domain=DOMAIN, translation_key="auth_failed"
             ) from exception
         except (ApiConnectionError, aiohttp.ClientError, TimeoutError) as exception:
+            # The change may still have been made, so check
+            if not _is_blocked(exception):
+                await self.async_request_refresh()
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="cannot_connect",
                 translation_placeholders={"reason": failure_reason(exception)},
+            ) from exception
+        except ChargeOverrideValidationError as exception:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="command_rejected"
             ) from exception
         except APIError as exception:
             # An error with a success status is an unreadable reply, not a rejection
@@ -358,6 +371,7 @@ Updated Charges: %s\nCombined Charges: %s",
                     exception.status,
                     exception,
                 )
+                await self.async_request_refresh()
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="cannot_connect" if unreadable else "command_rejected",
@@ -365,10 +379,11 @@ Updated Charges: %s\nCombined Charges: %s",
                     {"reason": failure_reason(exception)} if unreadable else None
                 ),
             ) from exception
-        except ChargeOverrideValidationError as exception:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN, translation_key="command_rejected"
-            ) from exception
+
+    async def async_command_sent(self, pod: Pod) -> None:
+        """Show the pod as pending until it next reports in, and check on it."""
+        self.command_sent_at[pod.id] = datetime.now(timezone.utc)
+        await self.async_request_refresh()
 
     def __group_pods_by_unit_id(
         self, pods: List[Pod] | None = None

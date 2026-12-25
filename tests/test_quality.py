@@ -410,7 +410,7 @@ async def test_cloud_connection_without_data(hass, bypass_get_data):
         assert sensor.is_on is False
 
 
-@pytest.mark.parametrize("platform", [binary_sensor, select, sensor, switch, update])
+@pytest.mark.parametrize("platform", [binary_sensor, sensor, update])
 async def test_no_entities_while_offline(hass, platform):
     add = Mock()
     entry = Mock(runtime_data=Mock(online=False))
