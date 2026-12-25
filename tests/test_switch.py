@@ -112,12 +112,16 @@ async def test_allow_charging_switch_rejected(hass, bypass_get_data, service):
     await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
 
+    coordinator = config_entry.runtime_data
     with patch(
         "podpointclient.client.PodPointClient.async_set_schedule", return_value=False
-    ), pytest.raises(HomeAssistantError):
+    ), patch.object(coordinator, "async_command_sent") as command_sent, pytest.raises(
+        HomeAssistantError
+    ):
         await hass.services.async_call(
             SWITCH,
             service,
             service_data={ATTR_ENTITY_ID: "switch.psl_123456_charging_allowed"},
             blocking=True,
         )
+    command_sent.assert_awaited_once_with(coordinator.data[0])

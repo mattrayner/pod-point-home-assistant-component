@@ -1,5 +1,6 @@
 """Test removal of devices for pods which are missing from the account."""
 
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from homeassistant.config_entries import ConfigEntryState
@@ -12,7 +13,11 @@ from podpointclient.errors import ApiConnectionError
 from podpointclient.factories import FirmwareFactory, PodFactory
 import pytest
 
-from custom_components.pod_point import async_remove_config_entry_device
+from custom_components.pod_point import (
+    ABSENCES,
+    _is_current_device,
+    async_remove_config_entry_device,
+)
 from custom_components.pod_point.const import CONF_EMAIL, DOMAIN
 
 from .const import MOCK_CONFIG
@@ -287,3 +292,26 @@ async def test_tidies_up_when_the_device_was_deleted_by_hand(hass, account):
 
     assert not firmware_issue(hass)
     assert firmware_issue(hass, FIRST["ppid"])
+
+
+def test_is_current_device_ignores_none_ppid():
+    """A pod with ppid=None must not match a device with name=None or (DOMAIN, None)."""
+    pod = PodFactory().build_pods({"pods": [FIRST]})[0]
+    pod.ppid = None
+    pod.firmware = None
+    device_with_none = SimpleNamespace(name=None, identifiers={(DOMAIN, None)})
+
+    assert _is_current_device(device_with_none, [pod]) is False
+
+
+async def test_remove_entry_clears_absences(hass, account):
+    """Removing a config entry drops its stored absence counts."""
+    entry = await set_up(hass)
+    account.pods = [FIRST]
+    await refresh(hass, entry)
+    assert entry.entry_id in hass.data.get(ABSENCES, {})
+
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert entry.entry_id not in hass.data.get(ABSENCES, {})

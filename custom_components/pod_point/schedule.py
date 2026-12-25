@@ -194,7 +194,7 @@ def _expand_windows(
             end_day = _day(sched.end_day) or start_day
             start_date = monday + timedelta(weeks=week_offset, days=start_day - 1)
             end_date = start_date + timedelta(days=(end_day - start_day) % 7)
-            if end_date == start_date and end_t <= start_t:
+            if end_date == start_date and end_t < start_t:
                 end_date += timedelta(days=1)
 
             start = datetime.combine(start_date, start_t, tzinfo=tz)
@@ -293,12 +293,22 @@ def compute_charging_availability(
     # 4. Schedule-driven (Basic / Legacy)
     windows = _expand_windows(raw_schedules, now_local, tz)
     if not windows:
+        if all(sched.is_active is False for sched in raw_schedules):
+            return ChargingAvailability(
+                available=True,
+                available_from=None,
+                available_to=None,
+                source="unscheduled",
+                reason="No active charging schedule",
+                schedules=schedule_entries,
+                schedule_summary=schedule_summary,
+            )
         return ChargingAvailability(
-            available=True,
+            available=False,
             available_from=None,
             available_to=None,
-            source="unscheduled",
-            reason="No active charging schedule",
+            source="schedule",
+            reason="Outside active charging schedule",
             schedules=schedule_entries,
             schedule_summary=schedule_summary,
         )

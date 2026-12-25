@@ -37,6 +37,8 @@ class PodPointServiceValidationError(PodPointServiceException, ServiceValidation
 
 def _whole_number(value: Any) -> int:
     """Refuse fractions, as dropping them would make the charge shorter than asked."""
+    if isinstance(value, bool):
+        raise vol.Invalid("expected a whole number")
     try:
         number = float(value)
     except (TypeError, ValueError) as exception:
@@ -172,16 +174,16 @@ def get_target_pod(
     if device_id is not None:
         device = dr.async_get(hass).async_get(device_id)
         assert device is not None
-        pods = [
-            pod
-            for pod in pods
-            if pod.ppid
-            and (
-                device.name == pod.ppid
-                or (DOMAIN, coordinator.device_identifiers.get(pod.ppid))
-                in device.identifiers
-            )
-        ]
+        matched: List[Pod] = []
+        for pod in pods:
+            if not pod.ppid:
+                continue
+            identifier = coordinator.device_identifiers.get(pod.ppid)
+            if device.name == pod.ppid or (
+                identifier is not None and (DOMAIN, identifier) in device.identifiers
+            ):
+                matched.append(pod)
+        pods = matched
     # Missing pods are counted, so that a command never moves to another pod just
     # because one was left out of a response
     elif len(pods) > 1:

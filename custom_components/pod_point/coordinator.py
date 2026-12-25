@@ -290,10 +290,7 @@ Updated Charges: %s\nCombined Charges: %s",
                     if (
                         previous is None
                         or previous.ends_at is None
-                        or (
-                            charge.ends_at > previous.ends_at
-                            and charge.energy_cost is not None
-                        )
+                        or charge.ends_at > previous.ends_at
                     ):
                         last_completed_charges_dict[pod.unit_id] = charge
                         pod.last_charge_cost = charge.energy_cost
@@ -418,7 +415,7 @@ Updated Charges: %s\nCombined Charges: %s",
                 self.hass.async_create_task(self.async_request_refresh())
             raise
         except (AuthError, SessionError) as exception:
-            if self.config_entry is not None:
+            if self.config_entry is not None and not self._shutdown_requested:
                 self.config_entry.async_start_reauth(self.hass)
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="auth_failed"

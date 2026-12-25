@@ -1,7 +1,7 @@
 """Test pod_point switch."""
 
 # import asyncio
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from email.utils import encode_rfc2231
 from typing import List
 from unittest.mock import Mock, call, patch
@@ -38,6 +38,7 @@ from custom_components.pod_point.const import (
     SWITCH,
 )
 from custom_components.pod_point.entity import PodPointEntity
+from custom_components.pod_point.schedule import compute_charging_availability
 from custom_components.pod_point.sensor import (
     PodPointSensor,
     PodPointTotalEnergySensor,
@@ -220,6 +221,7 @@ async def test_pod_point_entity(hass, bypass_get_data):
     assert True is entity.charging_allowed
 
     # With no schedules
+    entity.pod.timezone = "UTC"
     schedules = entity.pod.charge_schedules
     entity.pod.charge_schedules = []
     assert True is entity.charging_allowed
@@ -280,7 +282,7 @@ async def test_pod_point_entity(hass, bypass_get_data):
 
     # With end_day wrapping round
     entity.pod.charge_schedules = [
-        Schedule(1, "00:00:00", 0, "00:00:00", ScheduleStatus(is_active=True)),
+        Schedule(1, "00:00:00", 7, "00:00:00", ScheduleStatus(is_active=True)),
         Schedule(2, "00:00:00", 1, "00:00:00", ScheduleStatus(is_active=True)),
         Schedule(3, "00:00:00", 2, "00:00:00", ScheduleStatus(is_active=True)),
         Schedule(4, "00:00:00", 3, "00:00:00", ScheduleStatus(is_active=True)),
@@ -298,7 +300,7 @@ async def test_pod_point_entity(hass, bypass_get_data):
         Schedule(4, "00:00:00", 5, "00:00:00", ScheduleStatus(is_active=True)),
         Schedule(5, "00:00:00", 6, "00:00:00", ScheduleStatus(is_active=True)),
         Schedule(6, "00:00:00", 7, "00:00:00", ScheduleStatus(is_active=True)),
-        Schedule(7, "00:00:00", 8, "00:00:00", ScheduleStatus(is_active=True)),
+        Schedule(7, "00:00:00", 1, "00:00:00", ScheduleStatus(is_active=True)),
     ]
     assert True is entity.charging_allowed
 
@@ -401,35 +403,37 @@ def week(start_time, end_time, day_offset, is_active=True):
     "now,allowed",
     [
         # Monday, so the previous day's window wraps round from Sunday
-        (datetime(2026, 12, 7, 3, 0), True),
-        (datetime(2026, 12, 7, 12, 0), False),
-        (datetime(2026, 12, 7, 23, 30), True),
+        (datetime(2026, 12, 7, 3, 0, tzinfo=timezone.utc), True),
+        (datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc), False),
+        (datetime(2026, 12, 7, 23, 30, tzinfo=timezone.utc), True),
         # Sunday night, the window ends on Monday
-        (datetime(2026, 12, 6, 23, 30), True),
+        (datetime(2026, 12, 6, 23, 30, tzinfo=timezone.utc), True),
         # Midweek
-        (datetime(2026, 12, 9, 3, 0), True),
-        (datetime(2026, 12, 9, 6, 59, 59, 999999), True),
+        (datetime(2026, 12, 9, 3, 0, tzinfo=timezone.utc), True),
+        (datetime(2026, 12, 9, 6, 59, 59, 999999, tzinfo=timezone.utc), True),
         # Entities are updated just after a window ends, not exactly as it does
-        (datetime(2026, 12, 9, 7, 0, 0, 500000), False),
-        (datetime(2026, 12, 9, 7, 0, 1), False),
+        (datetime(2026, 12, 9, 7, 0, 0, 500000, tzinfo=timezone.utc), False),
+        (datetime(2026, 12, 9, 7, 0, 1, tzinfo=timezone.utc), False),
     ],
 )
 async def test_charging_allowed_overnight(hass, bypass_get_data, now, allowed):
     """The previous day's overnight window carries into today"""
     entity: PodPointEntity = await setup_entity(hass)
+    entity.pod.timezone = "UTC"
     entity.pod.charge_schedules = week("23:00:00", "07:00:00", 1)
 
-    with patch("custom_components.pod_point.entity.dt_util.now", return_value=now):
+    with patch("custom_components.pod_point.entity.dt_util.utcnow", return_value=now):
         assert allowed is entity.charging_allowed
 
 
 @pytest.mark.asyncio
 async def test_charging_is_not_allowed_in_a_blocking_window(hass, bypass_get_data):
     entity: PodPointEntity = await setup_entity(hass)
+    entity.pod.timezone = "UTC"
     entity.pod.charge_schedules = week("00:00:00", "00:00:01", 0)
 
-    now = datetime(2026, 12, 9, 0, 0, 0, 500000)
-    with patch("custom_components.pod_point.entity.dt_util.now", return_value=now):
+    now = datetime(2026, 12, 9, 0, 0, 0, 500000, tzinfo=timezone.utc)
+    with patch("custom_components.pod_point.entity.dt_util.utcnow", return_value=now):
         assert entity.charging_allowed is False
 
 
@@ -437,17 +441,18 @@ async def test_charging_is_not_allowed_in_a_blocking_window(hass, bypass_get_dat
 @pytest.mark.parametrize(
     "now,allowed",
     [
-        (datetime(2026, 12, 9, 0, 59, 59, 500000), False),
-        (datetime(2026, 12, 9, 1, 0, 0, 500000), True),
-        (datetime(2026, 12, 9, 4, 59, 59, 500000), True),
-        (datetime(2026, 12, 9, 5, 0, 0, 500000), False),
+        (datetime(2026, 12, 9, 0, 59, 59, 500000, tzinfo=timezone.utc), False),
+        (datetime(2026, 12, 9, 1, 0, 0, 500000, tzinfo=timezone.utc), True),
+        (datetime(2026, 12, 9, 4, 59, 59, 500000, tzinfo=timezone.utc), True),
+        (datetime(2026, 12, 9, 5, 0, 0, 500000, tzinfo=timezone.utc), False),
     ],
 )
 async def test_charging_allowed_same_day(hass, bypass_get_data, now, allowed):
     entity: PodPointEntity = await setup_entity(hass)
+    entity.pod.timezone = "UTC"
     entity.pod.charge_schedules = week("01:00:00", "05:00:00", 0)
 
-    with patch("custom_components.pod_point.entity.dt_util.now", return_value=now):
+    with patch("custom_components.pod_point.entity.dt_util.utcnow", return_value=now):
         assert allowed is entity.charging_allowed
 
 
@@ -460,6 +465,7 @@ async def test_charging_allowed_missing_times(
 ):
     """An active schedule without times does not crash"""
     entity: PodPointEntity = await setup_entity(hass)
+    entity.pod.timezone = "UTC"
     entity.pod.charge_schedules = week(start_time, end_time, 1)
 
     assert False is entity.charging_allowed
@@ -489,3 +495,124 @@ async def test_charging_outside_the_schedule(
         entity = PodPointEntity(coordinator, config_entry, 0)
 
     assert entity.extra_state_attributes[ATTR_STATE] == expected
+
+
+def _assert_agrees(entity: PodPointEntity, now: datetime, expected: bool) -> None:
+    """Assert entity.charging_allowed agrees with compute_charging_availability."""
+    info = compute_charging_availability(entity.pod, now=now)
+    expected_from_info = info.source == "smart_charging" or info.available is True
+    assert expected_from_info is expected
+    with patch("custom_components.pod_point.entity.dt_util.utcnow", return_value=now):
+        assert entity.charging_allowed is expected
+
+
+@pytest.mark.asyncio
+async def test_charging_allowed_agrees_on_dst_fallback(hass, bypass_get_data):
+    """charging_allowed and compute_charging_availability agree during DST fall-back."""
+    entity: PodPointEntity = await setup_entity(hass)
+    entity.pod.timezone = "Europe/London"
+    entity.pod.charge_schedules = [
+        Schedule(7, "01:30:00", 7, "04:30:00", ScheduleStatus(is_active=True)),
+    ]
+    # 2026-10-25 01:15 UTC is 01:15 GMT (after first 01:30 BST = 00:30 UTC)
+    _assert_agrees(entity, datetime(2026, 10, 25, 1, 15, tzinfo=timezone.utc), True)
+
+    entity.pod.charge_schedules = [
+        Schedule(7, "00:30:00", 7, "01:30:00", ScheduleStatus(is_active=True)),
+    ]
+    _assert_agrees(entity, datetime(2026, 10, 25, 1, 15, tzinfo=timezone.utc), False)
+
+
+@pytest.mark.asyncio
+async def test_charging_allowed_uses_pod_timezone_not_ha_timezone(
+    hass, bypass_get_data
+):
+    """Pod timezone is used even when HA is configured with a different timezone."""
+    await hass.config.async_set_time_zone("Europe/London")
+    entity: PodPointEntity = await setup_entity(hass)
+    entity.pod.timezone = "America/New_York"
+    entity.pod.charge_schedules = [
+        Schedule(3, "00:30:00", 3, "04:30:00", ScheduleStatus(is_active=True)),
+    ]
+    # 2026-12-23 06:00 UTC is 01:00 EST (inside 00:30-04:30), 06:00 GMT in London
+    _assert_agrees(entity, datetime(2026, 12, 23, 6, 0, tzinfo=timezone.utc), True)
+    # 2026-12-23 04:45 UTC is 23:45 Tue EST (outside), 04:45 GMT in London
+    _assert_agrees(entity, datetime(2026, 12, 23, 4, 45, tzinfo=timezone.utc), False)
+
+
+@pytest.mark.asyncio
+async def test_charging_allowed_agrees_on_malformed_and_short_times(
+    hass, bypass_get_data
+):
+    """Malformed times stay blocked; HH:MM times work for both helpers."""
+    entity: PodPointEntity = await setup_entity(hass)
+    entity.pod.timezone = "UTC"
+
+    entity.pod.charge_schedules = [
+        Schedule(3, "bad", 3, "04:00:00", ScheduleStatus(is_active=True)),
+    ]
+    _assert_agrees(entity, datetime(2026, 12, 23, 2, 0, tzinfo=timezone.utc), False)
+
+    entity.pod.charge_schedules = [
+        Schedule(3, "01:00", 3, "03:00", ScheduleStatus(is_active=True)),
+    ]
+    _assert_agrees(entity, datetime(2026, 12, 23, 2, 0, tzinfo=timezone.utc), True)
+    _assert_agrees(entity, datetime(2026, 12, 23, 4, 0, tzinfo=timezone.utc), False)
+
+
+@pytest.mark.asyncio
+async def test_charging_allowed_agrees_on_same_day_wrapping_and_zero_length(
+    hass, bypass_get_data
+):
+    """Same-day wrapping (23:00-07:00) wraps; zero-length (00:00:00-00:00:00) does not."""
+    entity: PodPointEntity = await setup_entity(hass)
+    entity.pod.timezone = "UTC"
+
+    entity.pod.charge_schedules = [
+        Schedule(3, "23:00", 3, "07:00", ScheduleStatus(is_active=True)),
+    ]
+    _assert_agrees(entity, datetime(2026, 12, 23, 23, 30, tzinfo=timezone.utc), True)
+    _assert_agrees(entity, datetime(2026, 12, 24, 3, 0, tzinfo=timezone.utc), True)
+    _assert_agrees(entity, datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc), False)
+
+    entity.pod.charge_schedules = [
+        Schedule(day, "00:00:00", day, "00:00:00", ScheduleStatus(is_active=True))
+        for day in range(1, 8)
+    ]
+    _assert_agrees(entity, datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc), False)
+
+
+@pytest.mark.asyncio
+async def test_charging_allowed_agrees_on_multiple_windows_same_day(
+    hass, bypass_get_data
+):
+    """Multiple windows on the same day are all honoured."""
+    entity: PodPointEntity = await setup_entity(hass)
+    entity.pod.timezone = "UTC"
+    entity.pod.charge_schedules = [
+        Schedule(3, "01:00:00", 3, "03:00:00", ScheduleStatus(is_active=True)),
+        Schedule(3, "14:00:00", 3, "16:00:00", ScheduleStatus(is_active=True)),
+    ]
+    _assert_agrees(entity, datetime(2026, 12, 23, 2, 0, tzinfo=timezone.utc), True)
+    _assert_agrees(entity, datetime(2026, 12, 23, 10, 0, tzinfo=timezone.utc), False)
+    _assert_agrees(entity, datetime(2026, 12, 23, 15, 0, tzinfo=timezone.utc), True)
+    _assert_agrees(entity, datetime(2026, 12, 23, 17, 0, tzinfo=timezone.utc), False)
+
+
+@pytest.mark.asyncio
+async def test_charging_allowed_agrees_on_mixed_active_inactive_days(
+    hass, bypass_get_data
+):
+    """Mixed active and inactive days only allow charging in active windows."""
+    entity: PodPointEntity = await setup_entity(hass)
+    entity.pod.timezone = "UTC"
+    entity.pod.charge_schedules = [
+        Schedule(1, "01:00:00", 1, "03:00:00", ScheduleStatus(is_active=True)),
+        Schedule(2, "01:00:00", 2, "03:00:00", ScheduleStatus(is_active=False)),
+    ]
+    # Monday 2026-12-21
+    _assert_agrees(entity, datetime(2026, 12, 21, 2, 0, tzinfo=timezone.utc), True)
+    _assert_agrees(entity, datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc), False)
+    # Tuesday 2026-12-22 (inactive day while Monday is active)
+    _assert_agrees(entity, datetime(2026, 12, 22, 2, 0, tzinfo=timezone.utc), False)
+    _assert_agrees(entity, datetime(2026, 12, 22, 12, 0, tzinfo=timezone.utc), False)

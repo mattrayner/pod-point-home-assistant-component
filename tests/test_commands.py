@@ -349,7 +349,7 @@ async def test_account_deleted_during_a_check(hass, bypass_get_data, caplog):
     assert not ir.async_get(hass).issues
 
 
-@pytest.mark.parametrize("hours", [1.5, 0.5, "1.5", "soon", None])
+@pytest.mark.parametrize("hours", [1.5, 0.5, "1.5", "soon", None, True, False])
 async def test_charge_now_refuses_what_is_not_a_whole_number(
     hass, bypass_get_data, hours
 ):
@@ -376,3 +376,23 @@ async def test_charge_now_accepts_whole_numbers(hass, bypass_get_data, hours):
             blocking=True,
         )
     assert sent.call_args.kwargs["hours"] == 1
+
+
+async def test_auth_error_on_command_respects_shutdown(hass, bypass_get_data):
+    """AuthError starts reauth only if the coordinator has not shut down."""
+    entry = await set_up(hass)
+    coordinator = entry.runtime_data
+
+    async def fail():
+        raise AuthError(401, "expired")
+
+    with patch.object(entry, "async_start_reauth") as reauth:
+        with pytest.raises(HomeAssistantError):
+            await coordinator.async_send_command(fail())
+        reauth.assert_called_once_with(hass)
+
+        reauth.reset_mock()
+        await coordinator.async_shutdown()
+        with pytest.raises(HomeAssistantError):
+            await coordinator.async_send_command(fail())
+        reauth.assert_not_called()

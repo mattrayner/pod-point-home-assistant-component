@@ -42,20 +42,25 @@ class PodPointChargingAllowedSwitch(PodPointEntity, SwitchEntity):
     _attr_has_entity_name = True
     _attr_translation_key = "charging_allowed"
 
+    async def __async_after_schedule_change(self, accepted: bool) -> None:
+        # Refresh even if unconfirmed, as the change may still have been made
+        await self.coordinator.async_command_sent(self.pod)
+
+        if not accepted:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="schedule_rejected"
+            )
+
     async def async_turn_on(
         self, **kwargs: Any
     ) -> None:  # pylint: disable=unused-argument
         """Allow charging (clear schedule)"""
         self.raise_if_pod_missing()
         api: PodPointClient = self.coordinator.api
-        if not await self.coordinator.async_send_command(
+        accepted = await self.coordinator.async_send_command(
             api.async_set_schedule(enabled=False, pod=self.pod)
-        ):
-            raise HomeAssistantError(
-                translation_domain=DOMAIN, translation_key="schedule_rejected"
-            )
-
-        await self.coordinator.async_command_sent(self.pod)
+        )
+        await self.__async_after_schedule_change(accepted)
 
     async def async_turn_off(
         self, **kwargs: Any
@@ -70,14 +75,10 @@ class PodPointChargingAllowedSwitch(PodPointEntity, SwitchEntity):
                 translation_domain=DOMAIN, translation_key="charging_override_active"
             )
 
-        if not await self.coordinator.async_send_command(
+        accepted = await self.coordinator.async_send_command(
             api.async_set_schedule(enabled=True, pod=self.pod)
-        ):
-            raise HomeAssistantError(
-                translation_domain=DOMAIN, translation_key="schedule_rejected"
-            )
-
-        await self.coordinator.async_command_sent(self.pod)
+        )
+        await self.__async_after_schedule_change(accepted)
 
     @property
     def unique_id(self) -> str:

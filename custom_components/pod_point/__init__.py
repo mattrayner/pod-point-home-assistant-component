@@ -161,7 +161,7 @@ def _is_current_device(device: dr.DeviceEntry, pods: List[Pod]) -> bool:
     # The name is always the PPID. The identifier is the firmware serial number,
     # which may be missing if the firmware could not be fetched this time.
     # Never match on None, which older releases could store as an identifier.
-    known = {pod.ppid for pod in pods}
+    known = {pod.ppid for pod in pods if pod.ppid}
     known |= {
         pod.firmware.serial_number
         for pod in pods
@@ -257,6 +257,7 @@ def _async_pod_removed(
 
 async def async_remove_entry(hass: HomeAssistant, entry: PodPointConfigEntry) -> None:
     """Tidy up after an account, and let any others add the entities it shared."""
+    hass.data.get(ABSENCES, {}).pop(entry.entry_id, None)
     others = _other_loaded_entries(hass, entry)
     kept = {pod.ppid for other in others for pod in other.runtime_data.present_pods}
     for device in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id):

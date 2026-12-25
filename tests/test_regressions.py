@@ -359,11 +359,12 @@ async def test_stored_scan_interval_ignored(hass, bypass_get_data):
     assert "scan_interval" not in flow["data_schema"]({})
 
 
-async def test_schedules_use_home_assistant_time_zone(hass, bypass_get_data, freezer):
+async def test_schedules_use_pod_time_zone(hass, bypass_get_data, freezer):
     """07:30 in London is outside a window ending at 07:00, though UTC is 06:30"""
-    await hass.config.async_set_time_zone("Europe/London")
+    await hass.config.async_set_time_zone("UTC")
     freezer.move_to("2026-07-06 06:30:00+00:00")
     coordinator = await subject_with_data(hass)
+    coordinator.data[0].timezone = "Europe/London"
     entity = PodPointEntity(coordinator, Mock(), 0)
     coordinator.data[0].charge_schedules = [
         Schedule(day, "00:00:00", day, "07:00:00", ScheduleStatus(is_active=True))
@@ -544,7 +545,8 @@ async def test_null_charge_values_count_as_zero(hass, bypass_get_data):
     assert coordinator.data[0].current_kwh == 0
 
 
-async def test_schedule_without_end_day(hass, bypass_get_data):
+async def test_schedule_without_end_day(hass, bypass_get_data, freezer):
+    freezer.move_to("2026-12-23 12:00:00+00:00")
     coordinator = await subject_with_data(hass)
     entity = PodPointEntity(coordinator, Mock(), 0)
     coordinator.data[0].charge_schedules = [
