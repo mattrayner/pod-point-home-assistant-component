@@ -2,9 +2,10 @@
 Data coordinator for pod point client
 """
 
+import asyncio
 from datetime import datetime, timedelta, timezone
 import logging
-from typing import Any, Awaitable, Dict, List, Set, Tuple, cast
+from typing import Any, Awaitable, Coroutine, Dict, List, Set, Tuple, cast
 
 import aiohttp
 
@@ -102,7 +103,7 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
         self._fetched_charges: Dict[int, bool] = {}
         self.unmatched_charge_count = 0  # Home charges which match none of our pods
         self.charges_perpage_all = (
-            50  # When we are fetching all charges (new pod, or first launch)
+            500  # When we are fetching all charges (new pod, or first launch)
         )
         self.charges_perpage_update = (
             3  # Fetching an update, unlikely to change from poll to poll by more than 1
@@ -125,8 +126,11 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
         self._charges_fetched = False
         # Old charges which never ended, so are no longer paged back to
         self._stale_open_ids: Set[int | None] = set()
+        self._full_history_at: datetime | None = None
         # Set by each successful poll, until absences have been counted for it
         self.uncounted_response = False
+        self._command_checks = 0
+        self._full_poll_at: datetime | None = None
         self._newest_charge_id: int | None = None  # From any location, to page back to
         # When each pod, by id, was last sent a command
         self.command_sent_at: Dict[int | None, datetime] = {}
@@ -145,6 +149,16 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
             _LOGGER.debug("Updating pods and charges")
             new_pods: List[Pod] = []
             self.pod_dict = None
+
+            # Pod Point block accounts which send too many requests, so with recent data
+            # the check after a command only fetches what a command can change
+            after_command = (
+                self._command_checks > 0
+                and self._full_poll_at is not None
+                and self.update_interval is not None
+                and dt_util.utcnow() - self._full_poll_at < self.update_interval / 2
+            )
+            quick = after_command and self.last_update_success and self.charges_loaded
 
             new_pods = await self.__async_update_pods()
 
@@ -165,12 +179,13 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
             new_pods_by_id = self.__group_pods_by_unit_id(pods=new_pods)
 
             # Some things change rarely, so are only fetched every few refreshes
-            self.firmware_refresh -= 1
-            slow_poll = self.firmware_refresh <= 0
+            if not quick:
+                self.firmware_refresh -= 1
+            slow_poll = not quick and self.firmware_refresh <= 0
             if slow_poll:
                 self.firmware_refresh = self._firmware_refresh_interval
 
-            if slow_poll or self.user is None:
+            if slow_poll or (self.user is None and not quick):
                 fetched, user = await self.__async_optional(
                     "account", None, self.api.async_get_user(includes=["account"])
                 )
@@ -185,7 +200,7 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
 
             # Fetch connection status data for pods
             new_pods_by_id = await self.__async_update_pod_connection_status(
-                new_pods_by_id, slow_poll
+                new_pods_by_id, slow_poll, quick
             )
 
             # Determine if we should fetch for all charges, or just the most recent for a user.
@@ -194,16 +209,18 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
             )
 
             # Fetch a list of new charges
-            charge_request = self.__fetch_home_charges(
-                set(new_pods_by_id), all_charges=should_fetch_all_charges
-            )
             charge_result: Tuple[List[Charge], bool, int | None] | None
-            # Without any history there are no totals to keep, so the poll must fail
-            if not self._charges_fetched:
-                charge_result = await charge_request
+            if quick:
+                charge_result = ([], False, self._newest_charge_id)
             else:
+                # Without any history there are no totals to keep, so the poll must fail
                 _, charge_result = await self.__async_optional(
-                    "charges", None, charge_request
+                    "charges",
+                    None,
+                    self.__fetch_home_charges(
+                        set(new_pods_by_id), all_charges=should_fetch_all_charges
+                    ),
+                    required=not self._charges_fetched,
                 )
             if charge_result is None:
                 self._empty_histories = 0
@@ -273,10 +290,7 @@ Updated Charges: %s\nCombined Charges: %s",
                     if (
                         previous is None
                         or previous.ends_at is None
-                        or (
-                            charge.ends_at > previous.ends_at
-                            and charge.energy_cost is not None
-                        )
+                        or charge.ends_at > previous.ends_at
                     ):
                         last_completed_charges_dict[pod.unit_id] = charge
                         pod.last_charge_cost = charge.energy_cost
@@ -290,7 +304,10 @@ Updated Charges: %s\nCombined Charges: %s",
             self.unmatched_charge_count = unmatched_charge_count
 
             self.online = True
-            self.uncounted_response = True
+            # Several commands in a row say little about how long a pod has been missing
+            self.uncounted_response = not after_command
+            if not quick:
+                self._full_poll_at = dt_util.utcnow()
 
             return self.pods  # sets coordinator.data
 
@@ -301,6 +318,12 @@ Updated Charges: %s\nCombined Charges: %s",
         # Exception text can hold URLs and response bodies, so only the type is shown.
         except (AuthError, SessionError) as exception:
             _LOGGER.debug("Recommending re-auth: %s", type(exception).__name__)
+
+            # The account may have been deleted since, so there is nothing to sign in to
+            if self._shutdown_requested:
+                raise UpdateFailed(
+                    translation_domain=DOMAIN, translation_key="auth_failed"
+                ) from exception
 
             raise ConfigEntryAuthFailed(
                 translation_domain=DOMAIN, translation_key="auth_failed"
@@ -386,8 +409,13 @@ Updated Charges: %s\nCombined Charges: %s",
         """Await a command sent to Pod Point, raising errors suitable for the user."""
         try:
             return await command
+        except asyncio.CancelledError:
+            # The script was stopped. The change may still have been made, so check
+            if not self.hass.is_stopping:
+                self.hass.async_create_task(self.async_request_refresh())
+            raise
         except (AuthError, SessionError) as exception:
-            if self.config_entry is not None:
+            if self.config_entry is not None and not self._shutdown_requested:
                 self.config_entry.async_start_reauth(self.hass)
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="auth_failed"
@@ -395,7 +423,7 @@ Updated Charges: %s\nCombined Charges: %s",
         except (ApiConnectionError, aiohttp.ClientError, TimeoutError) as exception:
             # The change may still have been made, so check
             if not _is_blocked(exception):
-                await self.async_request_refresh()
+                await self.__async_uncancelled(self.async_request_refresh())
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="cannot_connect",
@@ -420,7 +448,7 @@ Updated Charges: %s\nCombined Charges: %s",
                     exception.status,
                     exception,
                 )
-                await self.async_request_refresh()
+                await self.__async_uncancelled(self.async_request_refresh())
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="cannot_connect" if unreadable else "command_rejected",
@@ -432,14 +460,35 @@ Updated Charges: %s\nCombined Charges: %s",
     async def async_command_sent(self, pod: Pod) -> None:
         """Show the pod as pending until it next reports in, and check on it."""
         self.command_sent_at[pod.id] = datetime.now(timezone.utc)
-        await self.async_request_refresh()
+        await self.__async_uncancelled(self.__async_check_command())
+
+    async def __async_check_command(self) -> None:
+        # Straight away, as Home Assistant skips the next command of a script without an
+        # error if its entity still looks unavailable. A requested refresh can wait 10s
+        self._command_checks += 1
+        try:
+            await self.async_refresh()
+        finally:
+            self._command_checks -= 1
+
+    async def __async_uncancelled(self, refresh: Coroutine[Any, Any, None]) -> None:
+        """Finish a refresh even if the script which is waiting for it is stopped.
+
+        Otherwise every entity would be unavailable until the next poll.
+        """
+        await asyncio.shield(self.hass.async_create_task(refresh))
 
     async def __async_optional[_T](
-        self, what: str, pod: Pod | None, request: Awaitable[_T]
+        self,
+        what: str,
+        pod: Pod | None,
+        request: Awaitable[_T],
+        required: bool = False,
     ) -> Tuple[bool, _T | None]:
         """Await a request which the poll can do without, saying if it succeeded.
 
-        Authentication errors, and being told to stop, still fail the poll.
+        Authentication errors, and being told to stop, still fail the poll. So does any
+        error if the request is required, as there is no earlier value to keep.
         """
         name = what if pod is None else f"{what} for {pod.ppid}"
         try:
@@ -447,7 +496,7 @@ Updated Charges: %s\nCombined Charges: %s",
         except (AuthError, SessionError):
             raise
         except APIError as exception:
-            if _is_blocked(exception):
+            if required or _is_blocked(exception):
                 raise
             if name not in self._failing_requests:
                 self._failing_requests.add(name)
@@ -525,14 +574,22 @@ Updated Charges: %s\nCombined Charges: %s",
         latest_by_pod: Dict[int | None, Charge] = {}
         for charge in self.home_charges:
             latest_by_pod.setdefault(charge.pod.id, charge)
-        wanted_ids = {self._newest_charge_id} | {
+        open_ids = {
             charge.id
             for unit_id, charge in latest_by_pod.items()
-            if unit_id in unit_ids
-            and charge.ends_at is None
-            and charge.id is not None
-            and charge.id not in self._stale_open_ids
+            if unit_id in unit_ids and charge.ends_at is None and charge.id is not None
         }
+        wanted_ids = {self._newest_charge_id} | (open_ids - self._stale_open_ids)
+
+        # One taken to be stuck may only be a long charge, so check on it once a day
+        now = datetime.now(timezone.utc)
+        if open_ids & self._stale_open_ids and (
+            self._full_history_at is None
+            or now - self._full_history_at >= timedelta(days=1)
+        ):
+            # Even if it fails, so that new charges are still fetched until tomorrow
+            self._full_history_at = now
+            all_charges = True
 
         page = 1
         while not all_charges and wanted_ids:
@@ -562,8 +619,9 @@ Updated Charges: %s\nCombined Charges: %s",
         # As with the home charges, an empty response does not replace what we have
         if all_charges and charges:
             self._fetched_charges = {}
+            self._full_history_at = now
             # An old charge still open with a page of newer ones is taken to be stuck
-            old = datetime.now(timezone.utc) - timedelta(days=7)
+            old = now - timedelta(days=7)
             self._stale_open_ids = {
                 charge.id
                 for charge in charges[self.charges_perpage_update :]
@@ -638,6 +696,10 @@ Updated Charges: %s\nCombined Charges: %s",
     def __process_repair_notification(
         self, hass: HomeAssistant, firmware: Firmware, pod: Pod
     ) -> None:
+        # The account may have been deleted since, along with its notices
+        if self._shutdown_requested:
+            return
+
         if firmware.update_available:
             # Home Assistant removes the issue along with the config entry
             entry_kwargs: Dict[str, Any] = {}
@@ -731,7 +793,7 @@ Updated Charges: %s\nCombined Charges: %s",
         return new_pods_by_id
 
     async def __async_update_pod_connection_status(
-        self, new_pods_by_id: Dict[int | None, Pod], slow_poll: bool
+        self, new_pods_by_id: Dict[int | None, Pod], slow_poll: bool, quick: bool
     ) -> Dict[int | None, Pod]:
         _LOGGER.debug("=== POD CONNECTION STATUS UPDATE ===")
 
@@ -742,11 +804,13 @@ Updated Charges: %s\nCombined Charges: %s",
         # keeps what this pod had before.
         for pod in new_pods_by_id.values():
             previous = previous_pods.get(pod.id)
-            fetched, connectivity_status = await self.__async_optional(
-                "connectivity status",
-                pod,
-                self.api.async_get_connectivity_status(pod=pod),
-            )
+            fetched, connectivity_status = False, None
+            if previous is None or not quick:
+                fetched, connectivity_status = await self.__async_optional(
+                    "connectivity status",
+                    pod,
+                    self.api.async_get_connectivity_status(pod=pod),
+                )
 
             if not fetched and previous is not None:
                 pod.connectivity_status = previous.connectivity_status
@@ -780,16 +844,20 @@ Updated Charges: %s\nCombined Charges: %s",
                     "charge override",
                     pod,
                     self.api.async_get_charger_charge_overrides(pod=pod),
+                    required=previous is None,
                 )
-                if not fetched:
-                    override = previous.charge_override if previous else None
+                if not fetched and previous is not None:
+                    override = previous.charge_override
                 pod.charge_override = override
 
-                fetched, schedules = await self.__async_optional(
-                    "manual schedules",
-                    pod,
-                    self.api.async_get_manual_schedules(pod=pod),
-                )
+                schedules = None
+                if previous is None or not quick:
+                    _, schedules = await self.__async_optional(
+                        "manual schedules",
+                        pod,
+                        self.api.async_get_manual_schedules(pod=pod),
+                        required=previous is None,
+                    )
                 if schedules is None:
                     schedules = previous.manual_schedules if previous else []
                 pod.manual_schedules = schedules

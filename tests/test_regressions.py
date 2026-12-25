@@ -323,7 +323,7 @@ async def test_one_balance_and_repair_issue_per_pod(hass, bypass_get_data):
 async def test_rejected_charge_mode(hass, bypass_get_data, method):
     """An unconfirmed change refreshes and raises"""
     coordinator = await subject_with_data(hass)
-    coordinator.async_request_refresh = AsyncMock()
+    coordinator.async_refresh = AsyncMock()
     coordinator.api.async_set_charge_mode_smart = AsyncMock(return_value=False)
     coordinator.api.async_set_charge_mode_manual = AsyncMock(return_value=False)
     switch = PodPointChargeModeSwitch(coordinator, Mock(), 0)
@@ -331,7 +331,7 @@ async def test_rejected_charge_mode(hass, bypass_get_data, method):
     with pytest.raises(HomeAssistantError):
         await getattr(switch, method)()
 
-    coordinator.async_request_refresh.assert_awaited_once()
+    coordinator.async_refresh.assert_awaited_once()
 
 
 async def test_rejected_stop_charge_now(hass):
@@ -359,11 +359,12 @@ async def test_stored_scan_interval_ignored(hass, bypass_get_data):
     assert "scan_interval" not in flow["data_schema"]({})
 
 
-async def test_schedules_use_home_assistant_time_zone(hass, bypass_get_data, freezer):
+async def test_schedules_use_pod_time_zone(hass, bypass_get_data, freezer):
     """07:30 in London is outside a window ending at 07:00, though UTC is 06:30"""
-    await hass.config.async_set_time_zone("Europe/London")
+    await hass.config.async_set_time_zone("UTC")
     freezer.move_to("2026-07-06 06:30:00+00:00")
     coordinator = await subject_with_data(hass)
+    coordinator.data[0].timezone = "Europe/London"
     entity = PodPointEntity(coordinator, Mock(), 0)
     coordinator.data[0].charge_schedules = [
         Schedule(day, "00:00:00", day, "07:00:00", ScheduleStatus(is_active=True))
@@ -544,7 +545,8 @@ async def test_null_charge_values_count_as_zero(hass, bypass_get_data):
     assert coordinator.data[0].current_kwh == 0
 
 
-async def test_schedule_without_end_day(hass, bypass_get_data):
+async def test_schedule_without_end_day(hass, bypass_get_data, freezer):
+    freezer.move_to("2026-12-23 12:00:00+00:00")
     coordinator = await subject_with_data(hass)
     entity = PodPointEntity(coordinator, Mock(), 0)
     coordinator.data[0].charge_schedules = [

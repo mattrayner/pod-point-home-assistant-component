@@ -1,7 +1,7 @@
 """Services for the Pod Point integration."""
 
 import logging
-from typing import List
+from typing import Any, List
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall, callback
@@ -35,6 +35,19 @@ class PodPointServiceValidationError(PodPointServiceException, ServiceValidation
     """The action was called with input which cannot be used."""
 
 
+def _whole_number(value: Any) -> int:
+    """Refuse fractions, as dropping them would make the charge shorter than asked."""
+    if isinstance(value, bool):
+        raise vol.Invalid("expected a whole number")
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as exception:
+        raise vol.Invalid("expected a whole number") from exception
+    if not number.is_integer():
+        raise vol.Invalid("expected a whole number")
+    return int(number)
+
+
 @callback
 def async_register_services(hass: HomeAssistant) -> None:
     """Register services for the Pod Point integration."""
@@ -52,13 +65,13 @@ def async_register_services(hass: HomeAssistant) -> None:
                 vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
                 vol.Optional(ATTR_DEVICE_ID): cv.string,
                 vol.Optional(ATTR_HOURS): vol.All(
-                    vol.Coerce(int), vol.Range(min=0, max=24)
+                    _whole_number, vol.Range(min=0, max=24)
                 ),
                 vol.Optional(ATTR_MINUTES): vol.All(
-                    vol.Coerce(int), vol.Range(min=0, max=59)
+                    _whole_number, vol.Range(min=0, max=59)
                 ),
                 vol.Optional(ATTR_SECONDS): vol.All(
-                    vol.Coerce(int), vol.Range(min=0, max=59)
+                    _whole_number, vol.Range(min=0, max=59)
                 ),
             }
         ),
@@ -161,16 +174,16 @@ def get_target_pod(
     if device_id is not None:
         device = dr.async_get(hass).async_get(device_id)
         assert device is not None
-        pods = [
-            pod
-            for pod in pods
-            if pod.ppid
-            and (
-                device.name == pod.ppid
-                or (DOMAIN, coordinator.device_identifiers.get(pod.ppid))
-                in device.identifiers
-            )
-        ]
+        matched: List[Pod] = []
+        for pod in pods:
+            if not pod.ppid:
+                continue
+            identifier = coordinator.device_identifiers.get(pod.ppid)
+            if device.name == pod.ppid or (
+                identifier is not None and (DOMAIN, identifier) in device.identifiers
+            ):
+                matched.append(pod)
+        pods = matched
     # Missing pods are counted, so that a command never moves to another pod just
     # because one was left out of a response
     elif len(pods) > 1:
@@ -231,11 +244,12 @@ async def handle_stop_charge_now(
     api: PodPointClient = coordinator.api
     pod = get_target_pod(hass, coordinator, call.data.get(ATTR_DEVICE_ID))
 
-    if not await coordinator.async_send_command(
+    confirmed = await coordinator.async_send_command(
         api.async_delete_charge_override(pod=pod)
-    ):
+    )
+    # Refresh even if unconfirmed, as the override may still have been removed
+    await coordinator.async_command_sent(pod)
+    if not confirmed:
         raise PodPointServiceException(
             translation_domain=DOMAIN, translation_key="command_rejected"
         )
-
-    await coordinator.async_command_sent(pod)

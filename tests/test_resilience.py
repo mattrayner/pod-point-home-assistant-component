@@ -362,6 +362,45 @@ async def test_current_charge_with_three_newer_is_still_followed(hass, bypass_ge
     assert coordinator.api.async_get_charges.await_count == 2
 
 
+async def test_a_charge_taken_to_be_stuck_is_checked_daily(hass, bypass_get_data):
+    long_charge = charge(1, ended=False)
+    long_charge.starts_at = dt_util.utcnow() - timedelta(days=8)
+    newer = [charge(i, home=False) for i in (4, 3, 2)]
+    coordinator = await refreshed(hass, newer + [long_charge])
+    coordinator.api.async_get_charges = AsyncMock(return_value=newer)
+    full = coordinator.api.async_get_all_charges = AsyncMock(
+        return_value=newer + [charge(1)]
+    )
+
+    await coordinator.async_refresh()
+    full.assert_not_awaited()
+    assert coordinator.home_charges[0].ends_at is None
+
+    coordinator._full_history_at -= timedelta(days=1)
+    for _ in range(2):
+        await coordinator.async_refresh()
+    full.assert_awaited_once()
+    assert coordinator.home_charges[0].ends_at is not None
+
+
+async def test_a_failed_daily_check_does_not_stop_new_charges(hass, bypass_get_data):
+    long_charge = charge(1, ended=False)
+    long_charge.starts_at = dt_util.utcnow() - timedelta(days=8)
+    newer = [charge(i, home=False) for i in (4, 3, 2)]
+    coordinator = await refreshed(hass, newer + [long_charge])
+    coordinator.api.async_get_charges = AsyncMock(return_value=[charge(5)] + newer)
+    full = coordinator.api.async_get_all_charges = AsyncMock(
+        side_effect=ApiConnectionError("too slow")
+    )
+
+    coordinator._full_history_at -= timedelta(days=1)
+    for _ in range(3):
+        await coordinator.async_refresh()
+
+    full.assert_awaited_once()
+    assert 5 in [each.id for each in coordinator.home_charges]
+
+
 async def test_costs_are_unknown_until_the_account_is_loaded(hass, bypass_get_data):
     hass.config.currency = "NOK"
     entities = [

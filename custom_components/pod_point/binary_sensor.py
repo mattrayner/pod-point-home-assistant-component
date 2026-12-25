@@ -90,13 +90,14 @@ class PodPointCloudConnectionSensor(PodPointEntity, BinarySensorEntity):
         return f"{super().unique_id}_cloud_connection"
 
     @property
-    def is_on(self) -> bool:
-        """Return true if the binary_sensor is on."""
-        if cast(Pod | None, self.pod) is None:
-            return False
-
-        if self.pod.connectivity_status is None:
-            return False
+    def is_on(self) -> bool | None:
+        """Return true if the binary_sensor is on, or None if that is not known."""
+        if (
+            cast(Pod | None, self.pod) is None
+            or self.pod.connectivity_status is None
+            or self.pod.connectivity_status.connectivity_status is None
+        ):
+            return None
 
         return (
             self.pod.connectivity_status.connectivity_status

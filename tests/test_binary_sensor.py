@@ -81,6 +81,10 @@ async def test_cloud_connection_sensor(hass, bypass_get_data):
     )
     assert status.is_on is False
 
+    # Nothing is known, which is not the same as being offline
+    status.pod.connectivity_status = None
+    assert status.is_on is None
+
 
 @pytest.mark.asyncio
 async def test_cable_connection_sensor(hass, bypass_get_data):

@@ -267,3 +267,30 @@ def test_smart_charging_ignores_a_leftover_always_on_override():
     )
     info = compute_charging_availability(pod, now=_utc(2026, 12, 23, 12, 0))
     assert info.source == "smart_charging"
+
+
+def test_window_which_blocks_charging_never_opens():
+    pod = Pod(data={"ppid": "PSL-1", "timezone": "UTC"})
+    pod.charge_schedules = _make_daily_schedules("00:00:00", "00:00:01")
+
+    now = datetime(2026, 12, 23, 0, 0, 0, 500000, tzinfo=timezone.utc)
+    info = compute_charging_availability(pod, now=now)
+
+    assert info.available is False
+    # A time to start charging would set off automations every night
+    assert info.available_from is None
+    assert info.available_to is None
+    assert info.schedule_summary == "Blocked"
+    assert info.reason == "Charging is blocked by the schedule"
+
+
+def test_manual_mode_does_not_mention_a_pod_home_control():
+    pod = Pod(data={"ppid": "PSL-1", "timezone": "UTC"})
+    pod.charge_override = ChargeOverride(
+        data={"ppid": "PSL-1", "requested_at": "2026-12-23T12:00:00+00:00"}
+    )
+
+    info = compute_charging_availability(pod)
+
+    assert info.source == "always_on"
+    assert info.reason == "Manual charge mode is on"

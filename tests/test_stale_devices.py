@@ -1,16 +1,28 @@
 """Test removal of devices for pods which are missing from the account."""
 
+from types import SimpleNamespace
 from unittest.mock import patch
 
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.helpers import (
+    device_registry as dr,
+    entity_registry as er,
+    issue_registry as ir,
+)
 from podpointclient.errors import ApiConnectionError
 from podpointclient.factories import FirmwareFactory, PodFactory
 import pytest
 
-from custom_components.pod_point import async_remove_config_entry_device
-from custom_components.pod_point.const import DOMAIN
+from custom_components.pod_point import (
+    ABSENCES,
+    _is_current_device,
+    async_remove_config_entry_device,
+)
+from custom_components.pod_point.const import CONF_EMAIL, DOMAIN
 
+from .const import MOCK_CONFIG
 from .fixtures import FIRMWARE_COMPLETE_FIXTURE, POD_COMPLETE_FIXTURE
+from .ha import MockConfigEntry
 from .test_quality import CLIENT, set_up
 
 FIRST = POD_COMPLETE_FIXTURE
@@ -175,6 +187,15 @@ async def test_pod_without_a_device_is_dropped(hass, account):
     assert len(entry.runtime_data.data) == 1
 
 
+async def test_device_is_kept_while_nothing_is_known(hass, account):
+    entry = await set_up(hass)
+    account.error = ApiConnectionError("offline")
+    await hass.config_entries.async_reload(entry.entry_id)
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+
+    assert not await async_remove_config_entry_device(hass, entry, device(hass))
+
+
 async def test_manually_deleted_pod_is_recreated_on_return(hass, account):
     entry = await set_up(hass)
     assert not await async_remove_config_entry_device(hass, entry, device(hass))
@@ -192,3 +213,105 @@ async def test_manually_deleted_pod_is_recreated_on_return(hass, account):
     assert device(hass) is not None
     assert er.async_get(hass).async_get(STATUS) is not None
     assert available(hass)
+
+
+def firmware_issue(hass, ppid="PSL-2"):
+    return ir.async_get(hass).async_get_issue(DOMAIN, f"firmware_update_{ppid}")
+
+
+async def get_outdated_firmware(*args, pod, **kwargs):
+    firmware = await get_firmware(pod=pod)
+    firmware[0].update_status.is_update_available = True
+    return firmware
+
+
+async def second_account(hass):
+    other = MockConfigEntry(
+        domain=DOMAIN,
+        data={**MOCK_CONFIG, CONF_EMAIL: "other@example.com"},
+        entry_id="other",
+        unique_id="other@example.com",
+    )
+    other.add_to_hass(hass)
+    await hass.config_entries.async_setup(other.entry_id)
+    await hass.async_block_till_done()
+    return other
+
+
+async def test_firmware_notice_goes_with_the_pod(hass, account):
+    with patch(f"{CLIENT}.async_get_firmware", new=get_outdated_firmware):
+        entry = await set_up(hass)
+        assert firmware_issue(hass)
+        account.pods = [FIRST]
+        await refresh(hass, entry, 3)
+
+        assert not firmware_issue(hass)
+        assert firmware_issue(hass, FIRST["ppid"])
+
+        await hass.config_entries.async_remove(entry.entry_id)
+        await hass.async_block_till_done()
+        assert not firmware_issue(hass, FIRST["ppid"])
+
+
+async def test_other_account_takes_over_when_one_is_removed(hass, account):
+    with patch(f"{CLIENT}.async_get_firmware", new=get_outdated_firmware):
+        entry = await set_up(hass)
+        await second_account(hass)
+
+        await hass.config_entries.async_remove(entry.entry_id)
+        await hass.async_block_till_done()
+
+        for entity_id in (STATUS, "sensor.pod_point_balance"):
+            assert available(hass, entity_id)
+            assert er.async_get(hass).async_get(entity_id).config_entry_id == "other"
+        assert firmware_issue(hass)
+
+
+async def test_other_account_takes_over_a_pod_which_one_has_lost(hass, account):
+    entry = await set_up(hass)
+    await second_account(hass)
+
+    async def get_pods(client, *args, **kwargs):
+        other = client.email == "other@example.com"
+        return PodFactory().build_pods({"pods": [FIRST, SECOND] if other else [FIRST]})
+
+    with patch(f"{CLIENT}.async_get_all_pods", new=get_pods):
+        await refresh(hass, entry, 3)
+
+    assert available(hass)
+    assert er.async_get(hass).async_get(STATUS).config_entry_id == "other"
+
+
+async def test_tidies_up_when_the_device_was_deleted_by_hand(hass, account):
+    with patch(f"{CLIENT}.async_get_firmware", new=get_outdated_firmware):
+        entry = await set_up(hass)
+        account.pods = [FIRST]
+        await refresh(hass, entry)
+        dr.async_get(hass).async_remove_device(device(hass).id)
+        await refresh(hass, entry, 2)
+
+    assert not firmware_issue(hass)
+    assert firmware_issue(hass, FIRST["ppid"])
+
+
+def test_is_current_device_ignores_none_ppid():
+    """A pod with ppid=None must not match a device with name=None or (DOMAIN, None)."""
+    pod = PodFactory().build_pods({"pods": [FIRST]})[0]
+    pod.ppid = None
+    pod.firmware = None
+    device_with_none = SimpleNamespace(name=None, identifiers={(DOMAIN, None)})
+
+    assert _is_current_device(device_with_none, [pod]) is False
+
+
+async def test_remove_entry_clears_absences(hass, account):
+    """Removing a config entry drops its stored absence counts."""
+    entry = await set_up(hass)
+    account.pods = [FIRST]
+    await refresh(hass, entry)
+    assert entry.entry_id in hass.data.get(ABSENCES, {})
+
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert entry.entry_id not in hass.data.get(ABSENCES, {})

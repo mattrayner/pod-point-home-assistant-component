@@ -11,8 +11,13 @@ from pathlib import Path
 from typing import Dict, List
 
 from homeassistant.components.http import StaticPathConfig
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import config_validation as cv, device_registry as dr
+from homeassistant.helpers import (
+    config_validation as cv,
+    device_registry as dr,
+    issue_registry as ir,
+)
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 from podpointclient.client import PodPointClient
@@ -156,7 +161,7 @@ def _is_current_device(device: dr.DeviceEntry, pods: List[Pod]) -> bool:
     # The name is always the PPID. The identifier is the firmware serial number,
     # which may be missing if the firmware could not be fetched this time.
     # Never match on None, which older releases could store as an identifier.
-    known = {pod.ppid for pod in pods}
+    known = {pod.ppid for pod in pods if pod.ppid}
     known |= {
         pod.firmware.serial_number
         for pod in pods
@@ -208,17 +213,71 @@ def _async_remove_stale_devices(
     for device in stale:
         if counts[device.id] >= STALE_REFRESHES:
             async_remove_from_entry(device_registry, device, entry.entry_id)
+            _async_pod_removed(hass, entry, device.name)
+
+    # Its device may have been deleted by hand already
+    removed = {device.name for device in stale}
+    for pod in coordinator.data:
+        if counts.get(f"pod_{pod.id}", 0) >= STALE_REFRESHES:
+            if pod.ppid not in removed:
+                _async_pod_removed(hass, entry, pod.ppid)
 
     # Reload to drop the pod and its entities
     if any(counts[key] >= STALE_REFRESHES for key in missing):
         hass.config_entries.async_schedule_reload(entry.entry_id)
 
 
+def _other_loaded_entries(
+    hass: HomeAssistant, entry: PodPointConfigEntry
+) -> List[PodPointConfigEntry]:
+    return [
+        other
+        for other in hass.config_entries.async_entries(DOMAIN)
+        if other.entry_id != entry.entry_id and other.state is ConfigEntryState.LOADED
+    ]
+
+
+@callback
+def _async_pod_removed(
+    hass: HomeAssistant, entry: PodPointConfigEntry, ppid: str | None
+) -> None:
+    """Tidy up after a pod, or hand it over to another account which has it too."""
+    sharing = [
+        other
+        for other in _other_loaded_entries(hass, entry)
+        if any(pod.ppid == ppid for pod in other.runtime_data.present_pods)
+    ]
+    if not sharing:
+        ir.async_delete_issue(hass, DOMAIN, f"firmware_update_{ppid}")
+
+    # Only one account can have the entities, so the others add them by reloading
+    for other in sharing:
+        hass.config_entries.async_schedule_reload(other.entry_id)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: PodPointConfigEntry) -> None:
+    """Tidy up after an account, and let any others add the entities it shared."""
+    hass.data.get(ABSENCES, {}).pop(entry.entry_id, None)
+    others = _other_loaded_entries(hass, entry)
+    kept = {pod.ppid for other in others for pod in other.runtime_data.present_pods}
+    for device in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id):
+        if device.name not in kept:
+            ir.async_delete_issue(hass, DOMAIN, f"firmware_update_{device.name}")
+
+    # The balance is shared too, even when no pod is
+    for other in others:
+        hass.config_entries.async_schedule_reload(other.entry_id)
+
+
 async def async_remove_config_entry_device(
     hass: HomeAssistant, entry: PodPointConfigEntry, device: dr.DeviceEntry
 ) -> bool:
     """Let users delete a device which is no longer on the account."""
-    coordinator = entry.runtime_data
+    # Without a response from Pod Point, there is no telling what is on the account
+    coordinator = getattr(entry, "runtime_data", None)
+    if coordinator is None:
+        return False
+
     if _is_current_device(device, coordinator.present_pods):
         return False
 

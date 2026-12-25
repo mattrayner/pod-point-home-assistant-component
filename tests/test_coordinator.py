@@ -1,6 +1,7 @@
 """Test pod_point setup process."""
 
 # from unittest import mock
+import copy
 from datetime import timedelta
 from email.headerregistry import ContentTransferEncodingHeader
 from unittest.mock import AsyncMock
@@ -9,7 +10,12 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from podpointclient.client import PodPointClient
 from podpointclient.errors import ApiConnectionError, AuthError, SessionError
-from podpointclient.factories import FirmwareFactory, PodFactory, UserFactory
+from podpointclient.factories import (
+    ChargeFactory,
+    FirmwareFactory,
+    PodFactory,
+    UserFactory,
+)
 from podpointclient.pod import Pod
 from podpointclient.user import User
 import pytest
@@ -24,6 +30,7 @@ from custom_components.pod_point.coordinator import (
 
 from .const import MOCK_CONFIG
 from .fixtures import (
+    CHARGES_COMPLETE_FIXTURE,
     FIRMWARE_COMPLETE_FIXTURE,
     POD_COMPLETE_FIXTURE,
     USER_COMPLETE_FIXTURE,
@@ -197,3 +204,27 @@ def test_null_schedule_status_is_inactive():
     assert user.dict["unit"]["pod"]["charge_schedules"][0]["status"] == {
         "is_active": False
     }
+
+
+@pytest.mark.asyncio
+async def test_last_charge_cost_prefers_newest_even_when_none(hass, bypass_get_data):
+    """A newer completed charge with energy_cost=None wins over an older costed charge."""
+    coordinator = await subject(hass)
+    older_data = copy.deepcopy(CHARGES_COMPLETE_FIXTURE["charges"][1])
+    older_data["id"] = 1
+    older_data["starts_at"] = "2022-02-01T10:00:00+00:00"
+    older_data["ends_at"] = "2022-02-01T11:00:00+00:00"
+    older_data["energy_cost"] = 150
+
+    newer_data = copy.deepcopy(CHARGES_COMPLETE_FIXTURE["charges"][1])
+    newer_data["id"] = 2
+    newer_data["starts_at"] = "2022-02-02T10:00:00+00:00"
+    newer_data["ends_at"] = "2022-02-02T11:00:00+00:00"
+    newer_data["energy_cost"] = None
+
+    charges = ChargeFactory().build_charges({"charges": [older_data, newer_data]})
+    coordinator.api.async_get_all_charges = AsyncMock(return_value=charges)
+
+    await coordinator.async_refresh()
+
+    assert coordinator.data[0].last_charge_cost is None

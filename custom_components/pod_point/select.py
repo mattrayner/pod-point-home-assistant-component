@@ -64,11 +64,7 @@ class PodPointBasicChargeModeSelect(PodPointEntity, SelectEntity):
 
     async def async_select_option(self, option: str) -> None:
         """Switch Pod Home basic charge mode between Scheduled and Always On."""
-        # Actions do not check that an entity is available
-        if self.coordinator.pods_unconfirmed or not super().available:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN, translation_key="pod_missing"
-            )
+        self.raise_if_pod_missing()
         if self.pod.smart_charging_status != "INACTIVE":
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="smart_charging_on"

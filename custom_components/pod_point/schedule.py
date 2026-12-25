@@ -1,7 +1,7 @@
 """Schedule and charging availability helpers for Pod Point."""
 
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -10,6 +10,9 @@ from podpointclient.pod import Pod
 from podpointclient.schedule import Schedule
 
 SOURCE_SMART_CHARGING = "smart_charging"
+
+# A window this short is how charging is blocked, rather than a time to charge
+BLOCKING_WINDOW = timedelta(seconds=1)
 
 DAY_NAMES: dict[int, str] = {
     1: "Monday",
@@ -112,6 +115,15 @@ def _format_hhmm(value: str | None) -> str:
     return f"{parts[0]}:{parts[1]}" if len(parts) >= 2 else value
 
 
+def _is_blocking(sched: Schedule) -> bool:
+    """Is this a window which only exists to block charging?"""
+    start, end = _parse_time(sched.start_time), _parse_time(sched.end_time)
+    if start is None or end is None or sched.start_day != sched.end_day:
+        return False
+    length = datetime.combine(date.min, end) - datetime.combine(date.min, start)
+    return timedelta(0) < length <= BLOCKING_WINDOW
+
+
 def _summarize_schedules(schedules: list[Schedule]) -> tuple[list[dict[str, Any]], str]:
     """Format schedules into attribute dicts and a concise summary string."""
     entries: list[dict[str, Any]] = []
@@ -133,6 +145,9 @@ def _summarize_schedules(schedules: list[Schedule]) -> tuple[list[dict[str, Any]
 
     if not active_entries:
         return entries, "Off"
+
+    if all(_is_blocking(sched) for sched in active_entries):
+        return entries, "Blocked"
 
     time_pairs = {
         (_format_hhmm(s.start_time), _format_hhmm(s.end_time)) for s in active_entries
@@ -179,7 +194,7 @@ def _expand_windows(
             end_day = _day(sched.end_day) or start_day
             start_date = monday + timedelta(weeks=week_offset, days=start_day - 1)
             end_date = start_date + timedelta(days=(end_day - start_day) % 7)
-            if end_date == start_date and end_t <= start_t:
+            if end_date == start_date and end_t < start_t:
                 end_date += timedelta(days=1)
 
             start = datetime.combine(start_date, start_t, tzinfo=tz)
@@ -266,7 +281,11 @@ def compute_charging_availability(
             available_from=override.requested_at,
             available_to=None,
             source="always_on",
-            reason="Basic charging mode is set to Always on",
+            reason=(
+                "Basic charging mode is set to Always on"
+                if pod.is_pod_home
+                else "Manual charge mode is on"
+            ),
             schedules=schedule_entries,
             schedule_summary=schedule_summary,
         )
@@ -274,12 +293,22 @@ def compute_charging_availability(
     # 4. Schedule-driven (Basic / Legacy)
     windows = _expand_windows(raw_schedules, now_local, tz)
     if not windows:
+        if all(sched.is_active is False for sched in raw_schedules):
+            return ChargingAvailability(
+                available=True,
+                available_from=None,
+                available_to=None,
+                source="unscheduled",
+                reason="No active charging schedule",
+                schedules=schedule_entries,
+                schedule_summary=schedule_summary,
+            )
         return ChargingAvailability(
-            available=True,
+            available=False,
             available_from=None,
             available_to=None,
-            source="unscheduled",
-            reason="No active charging schedule",
+            source="schedule",
+            reason="Outside active charging schedule",
             schedules=schedule_entries,
             schedule_summary=schedule_summary,
         )
@@ -296,6 +325,7 @@ def compute_charging_availability(
             schedule_summary=schedule_summary,
         )
 
+    windows = [each for each in windows if each[1] - each[0] > BLOCKING_WINDOW]
     for start, end in windows:
         if start <= now_utc < end:
             reason = (
@@ -326,7 +356,11 @@ def compute_charging_availability(
         available_from=None,
         available_to=None,
         source="schedule",
-        reason="Outside active charging schedule",
+        reason=(
+            "Outside active charging schedule"
+            if windows
+            else "Charging is blocked by the schedule"
+        ),
         schedules=schedule_entries,
         schedule_summary=schedule_summary,
     )

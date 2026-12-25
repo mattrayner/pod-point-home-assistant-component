@@ -5,13 +5,12 @@ import logging
 from typing import Any, Dict, List
 
 from homeassistant.core import callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 from podpointclient.charge_mode import ChargeMode
-from podpointclient.charge_override import ChargeOverride
 from podpointclient.pod import Pod
-from podpointclient.schedule import Schedule
 
 from .const import (
     APP_IMAGE_URL_BASE,
@@ -129,7 +128,9 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
     def __update_attrs(self) -> None:
         pod: Pod = self.pod
         # Kept so that everything an entity reports is from the same moment
-        self.availability: ChargingAvailability = compute_charging_availability(pod)
+        self.availability: ChargingAvailability = compute_charging_availability(
+            pod, now=dt_util.utcnow()
+        )
 
         attrs = {
             "attribution": ATTRIBUTION,
@@ -160,7 +161,10 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
         is_charging_state = state == ATTR_STATE_CHARGING
         is_override_charge_mode = pod.charge_mode == ChargeMode.OVERRIDE
         is_manual_charge_mode = pod.charge_mode == ChargeMode.MANUAL
-        charging_not_allowed = self.charging_allowed is False
+        charging_not_allowed = not (
+            self.availability.source == SOURCE_SMART_CHARGING
+            or self.availability.available is True
+        )
         should_be_waiting_state = is_available_state and charging_not_allowed
         # The car can be charging outside the schedule, for example from solar
         is_actually_charging = (pod.charging_state or "").lower() == ATTR_STATE_CHARGING
@@ -247,6 +251,19 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
             and self.pod.id not in typed_coordinator.missing_pod_ids
         )
 
+    def raise_if_pod_missing(self) -> None:
+        """Never send a command to a pod which may have gone.
+
+        Home Assistant checks availability first, but it can change while waiting.
+        """
+        if (
+            self.coordinator.pods_unconfirmed
+            or self.pod.id in self.coordinator.missing_pod_ids
+        ):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="pod_missing"
+            )
+
     @property
     def device_info(self) -> DeviceInfo:
         name = NAME
@@ -285,116 +302,8 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
     def charging_allowed(self) -> bool:
         """Is charging allowed by schedule?"""
         pod: Pod = self.coordinator.data[self.pod_id]
-        schedules: List[Schedule] = pod.charge_schedules
-        override: ChargeOverride | None = pod.charge_override
-
-        # Pod Home chargers have schedules of their own, which smart charging ignores
-        if pod.is_pod_home:
-            info = compute_charging_availability(pod)
-            return info.source == SOURCE_SMART_CHARGING or info.available is True
-
-        # Are we in 'manual' mode?
-        if pod.charge_mode == ChargeMode.MANUAL:
-            return True
-
-        # No schedules are found, we will assume we can charge
-        if len(schedules) <= 0:
-            return True
-
-        # If there is a charge override in place, we can charge
-        if override is not None and override.active:
-            return True
-
-        weekday = dt_util.now().weekday() + 1
-
-        # Is yesterday's overnight window still running?
-        if self.__in_overnight_window(schedules, weekday):
-            return True
-
-        schedule_for_day: Schedule | None = next(
-            (schedule for schedule in schedules if schedule.start_day == weekday),
-            None,
-        )
-
-        # If no schedule is set for our day, return False early, there should always be a
-        # schedule for each day, even if it is inactive
-        if schedule_for_day is None:
-            return False
-
-        schedule_active = schedule_for_day.is_active
-
-        # If schedule_active is None, there was a problem. we will return False
-        if schedule_active is None:
-            return False
-
-        # If the schedule for this day is not active, we can charge
-        if schedule_active is False:
-            return True
-
-        # An active schedule without times cannot be evaluated, we will return False
-        if (
-            schedule_for_day.start_time is None
-            or schedule_for_day.end_time is None
-            or schedule_for_day.end_day is None
-        ):
-            return False
-
-        def to_int(stringy_int: str) -> int:
-            return int(stringy_int)
-
-        start_time = list(map(to_int, schedule_for_day.start_time.split(":")))
-        start_date = dt_util.now().replace(
-            hour=start_time[0], minute=start_time[1], second=start_time[2]
-        )
-
-        end_time = list(map(to_int, schedule_for_day.end_time.split(":")))
-        end_day = schedule_for_day.end_day
-        end_date = dt_util.now().replace(
-            hour=end_time[0], minute=end_time[1], second=end_time[2]
-        )
-        if end_day < weekday:
-            # roll into next week
-            # How many days do we add to the current date to get to the desired end day?
-            day_offset = (7 - weekday) + end_day
-            end_date = end_date + timedelta(days=day_offset)
-        elif end_day > weekday:
-            day_offset = end_day - weekday
-            end_date = end_date + timedelta(days=day_offset)
-
-        in_range = start_date <= dt_util.now() <= end_date
-
-        # Are we within the range for today?
-        return in_range
-
-    @staticmethod
-    def __in_overnight_window(schedules: List[Schedule], weekday: int) -> bool:
-        """Is now within an active window which started yesterday and ends later?"""
-        yesterday = (weekday - 2) % 7 + 1
-        schedule: Schedule | None = next(
-            (schedule for schedule in schedules if schedule.start_day == yesterday),
-            None,
-        )
-
-        if (
-            schedule is None
-            or not schedule.is_active
-            or schedule.start_time is None
-            or schedule.end_time is None
-            or schedule.start_day is None
-            or schedule.end_day is None
-            or schedule.end_day == schedule.start_day
-        ):
-            return False
-
-        hour, minute, second = map(int, schedule.end_time.split(":"))
-        now = dt_util.now()
-        # The window started yesterday, so one day of its length has already passed
-        days_left = (schedule.end_day - schedule.start_day) % 7 - 1
-        end_date = now.replace(hour=hour, minute=minute, second=second) + timedelta(
-            days=days_left
-        )
-
-        return now <= end_date
+        info = compute_charging_availability(pod, now=dt_util.utcnow())
+        return info.source == SOURCE_SMART_CHARGING or info.available is True
 
     @property
     def charges_loaded(self) -> bool:

@@ -41,9 +41,9 @@ Platform | Description
 `sensor` (Balance) | Shows the balance on your Pod Point account.
 `sensor` (Charge Mode) | Shows the charge mode your pod is currently in/
 `sensor` (***Boost end time) | Shows the end time for any configured 'charge now' override.
-`sensor` (Charge schedule) | Summary of the pod's charging schedule, such as `Daily 00:30–04:30`, with each day in the `schedules` attribute.
+`sensor` (Charge schedule) | Summary of the pod's charging schedule, such as `Daily 00:30–04:30`, or `Blocked` if it only blocks charging, with each day in the `schedules` attribute.
 `sensor` (Charging available from) | When the current or next charging window starts.
-`sensor` (Charging available to) | When the current or next charging window ends.
+`sensor` (Charging available to) | When the current or next charging window ends. During a boost, when the boost ends, even if your schedule then carries on.
 `binary_sensor` (Charging available) | Whether the pod will charge now, with a `reason`. Unknown when smart charging is on and has not yet decided.
 `sensor` (Signal Strength) | Shows WiFi signal strength of a given pod.
 `sensor` (Last message received) | When was a message last received from a given pod.
@@ -184,7 +184,8 @@ pending | Pending | An action has been requested (disable charging, charge now, 
 out-of-service | Out of service | This pod is not in service. Reach out to Pod Point for more information.
 waiting-for-schedule | Waiting for schedule | Pod charging is currently blocked by schedule. Connecting your vehicle will *not* begin charging.
 connected-waiting-for-schedule | Connected but waiting for schedule | Pod is connected to an EV but schedule is preventing charging
-charge-override | Charging now (schedule override) | 'Charge now' has been used to override your pods schedule and start a charging session now.
+
+To tell when `Charge now` is being used, check whether the charge mode sensor is `Override`.
 
 ## Charge Modes
 
@@ -192,10 +193,10 @@ Charge modes can be one of the following values, their meanings can be found bel
 
 mode | description
 ---|---
-smart | This is your pods 'default' option, charging will follow your schedule, along with other smart functionality including randomly offsetting start and end times to help prevent grid shock.
-override | Your pod is in 'smart' mode, but you have set an override (a time period where your pod will ignore the schedule and charge). This is designed to be used when you need to charge ourside your normal schedule, and dont want to modify the underlying schedule.
-manual | This mode means your pod is not set to a schedule, and does not follow the offsets for start and end times, when you plug it in, it will charge.
-scheduled | Pod Home chargers only. Smart charging is off, and your pod charges during its schedule.
+Smart | This is your pods 'default' option, charging will follow your schedule, along with other smart functionality including randomly offsetting start and end times to help prevent grid shock.
+Override | Your pod is in 'smart' mode, but you have set an override (a time period where your pod will ignore the schedule and charge). This is designed to be used when you need to charge ourside your normal schedule, and dont want to modify the underlying schedule.
+Manual | This mode means your pod is not set to a schedule, and does not follow the offsets for start and end times, when you plug it in, it will charge.
+Scheduled | Pod Home chargers only. Smart charging is off, and your pod charges during its schedule.
 
 ## Energy sensors
 
@@ -418,7 +419,9 @@ Pod Point home chargers which appear in your Pod Point account, including Solo (
 
 ## How data is updated
 
-This is a cloud integration: it polls the Pod Point servers (every 5 minutes) for your account, pods, connection status and recent charges. Firmware information is checked every fifth update. Changes made by actions can take up to 10 minutes to be acknowledged by the pod.
+This is a cloud integration: it polls the Pod Point servers (every 5 minutes) for your pods, connection status and recent charges. Your account, including the balance, and firmware information are checked every fifth update. Changes made by actions can take up to 10 minutes to be acknowledged by the pod.
+
+Pod Point temporarily block accounts which send many requests within a minute, and everything is unavailable until the next update which succeeds. Avoid automations which send commands every few seconds.
 
 The Signal Strength and Last Message Received sensors are disabled by default on new installations. Enable them from the device page.
 
@@ -480,7 +483,7 @@ Sign in says there are no pods on the account | The email address and password w
 Charging allowed switch is unavailable | The pod is in manual mode or has a charge override, so a schedule has no effect.
 A removed pod still has a device | It is removed automatically once it has been missing from three updates in a row (restarting Home Assistant starts the count again). You can also delete it from the device page. If it was the only pod on the account, neither happens until you restart Home Assistant, after which you can delete the device.
 
-When opening an issue, attach the diagnostics file (integration menu, **Download diagnostics**). Your email, password and token are redacted, and location and serial numbers are left out. It also counts the charges fetched, those marked as home, and the home charges which match none of your pods, and describes the newest three charges: their times, energy, duration, whether they have a cost, whether they are marked as home and whether they match one of your pods.
+When opening an issue, attach the diagnostics file (integration menu, **Download diagnostics**). Your email, password and token are redacted, and location and serial numbers are left out. If a firmware update is available, the file includes that notice, which names your charger's PSL number. It also counts the charges fetched, those marked as home, and the home charges which match none of your pods, and describes the newest three charges: their times, energy, duration, whether they have a cost, whether they are marked as home and whether they match one of your pods.
 
 ## Removing the integration
 

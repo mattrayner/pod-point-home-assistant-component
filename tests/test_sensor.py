@@ -479,3 +479,19 @@ async def test_cost_sensors_use_the_account_currency(
     # Only the total has long-term statistics
     assert sensors[6].state_class == SensorStateClass.TOTAL
     assert sensors[7].state_class is None
+
+
+@pytest.mark.asyncio
+async def test_total_energy_initial_diff_is_zero_when_loaded(hass, bypass_get_data):
+    """Initial total_kwh_diff is 0.0 (not lifetime total) when charges are loaded."""
+    coordinator = await coordinator_with_data(hass)
+    coordinator.data[0].total_kwh = 42.5
+    coordinator.charges_loaded = True
+    config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
+
+    sensor = PodPointTotalEnergySensor(coordinator, config_entry, 0)
+    assert sensor.total_kwh_diff == 0.0
+
+    coordinator.charges_loaded = False
+    unloaded = PodPointTotalEnergySensor(coordinator, config_entry, 0)
+    assert unloaded.total_kwh_diff is None

@@ -364,7 +364,7 @@ class PodPointTotalEnergySensor(PodPointSensor):
     ) -> None:
         super().__init__(coordinator, config_entry=config_entry, idx=idx)
         self.previous_total = self.pod.total_kwh if self.charges_loaded else None
-        self.total_kwh_diff = self.previous_total
+        self.total_kwh_diff = None if self.previous_total is None else 0.0
 
     @callback
     def _handle_coordinator_update(self) -> None:
