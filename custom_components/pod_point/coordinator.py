@@ -130,6 +130,7 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
         # Set by each successful poll, until absences have been counted for it
         self.uncounted_response = False
         self._command_checks = 0
+        self._full_poll_at: datetime | None = None
         self._newest_charge_id: int | None = None  # From any location, to page back to
         # When each pod, by id, was last sent a command
         self.command_sent_at: Dict[int | None, datetime] = {}
@@ -148,6 +149,16 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
             _LOGGER.debug("Updating pods and charges")
             new_pods: List[Pod] = []
             self.pod_dict = None
+
+            # Pod Point block accounts which send too many requests, so with recent data
+            # the check after a command only fetches what a command can change
+            after_command = (
+                self._command_checks > 0
+                and self._full_poll_at is not None
+                and self.update_interval is not None
+                and dt_util.utcnow() - self._full_poll_at < self.update_interval / 2
+            )
+            quick = after_command and self.last_update_success and self.charges_loaded
 
             new_pods = await self.__async_update_pods()
 
@@ -168,12 +179,13 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
             new_pods_by_id = self.__group_pods_by_unit_id(pods=new_pods)
 
             # Some things change rarely, so are only fetched every few refreshes
-            self.firmware_refresh -= 1
-            slow_poll = self.firmware_refresh <= 0
+            if not quick:
+                self.firmware_refresh -= 1
+            slow_poll = not quick and self.firmware_refresh <= 0
             if slow_poll:
                 self.firmware_refresh = self._firmware_refresh_interval
 
-            if slow_poll or self.user is None:
+            if slow_poll or (self.user is None and not quick):
                 fetched, user = await self.__async_optional(
                     "account", None, self.api.async_get_user(includes=["account"])
                 )
@@ -188,7 +200,7 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
 
             # Fetch connection status data for pods
             new_pods_by_id = await self.__async_update_pod_connection_status(
-                new_pods_by_id, slow_poll
+                new_pods_by_id, slow_poll, quick
             )
 
             # Determine if we should fetch for all charges, or just the most recent for a user.
@@ -197,16 +209,18 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
             )
 
             # Fetch a list of new charges
-            charge_request = self.__fetch_home_charges(
-                set(new_pods_by_id), all_charges=should_fetch_all_charges
-            )
             charge_result: Tuple[List[Charge], bool, int | None] | None
-            # Without any history there are no totals to keep, so the poll must fail
-            if not self._charges_fetched:
-                charge_result = await charge_request
+            if quick:
+                charge_result = ([], False, self._newest_charge_id)
             else:
+                # Without any history there are no totals to keep, so the poll must fail
                 _, charge_result = await self.__async_optional(
-                    "charges", None, charge_request
+                    "charges",
+                    None,
+                    self.__fetch_home_charges(
+                        set(new_pods_by_id), all_charges=should_fetch_all_charges
+                    ),
+                    required=not self._charges_fetched,
                 )
             if charge_result is None:
                 self._empty_histories = 0
@@ -294,7 +308,9 @@ Updated Charges: %s\nCombined Charges: %s",
 
             self.online = True
             # Several commands in a row say little about how long a pod has been missing
-            self.uncounted_response = not self._command_checks
+            self.uncounted_response = not after_command
+            if not quick:
+                self._full_poll_at = dt_util.utcnow()
 
             return self.pods  # sets coordinator.data
 
@@ -305,6 +321,12 @@ Updated Charges: %s\nCombined Charges: %s",
         # Exception text can hold URLs and response bodies, so only the type is shown.
         except (AuthError, SessionError) as exception:
             _LOGGER.debug("Recommending re-auth: %s", type(exception).__name__)
+
+            # The account may have been deleted since, so there is nothing to sign in to
+            if self._shutdown_requested:
+                raise UpdateFailed(
+                    translation_domain=DOMAIN, translation_key="auth_failed"
+                ) from exception
 
             raise ConfigEntryAuthFailed(
                 translation_domain=DOMAIN, translation_key="auth_failed"
@@ -390,6 +412,11 @@ Updated Charges: %s\nCombined Charges: %s",
         """Await a command sent to Pod Point, raising errors suitable for the user."""
         try:
             return await command
+        except asyncio.CancelledError:
+            # The script was stopped. The change may still have been made, so check
+            if not self.hass.is_stopping:
+                self.hass.async_create_task(self.async_request_refresh())
+            raise
         except (AuthError, SessionError) as exception:
             if self.config_entry is not None:
                 self.config_entry.async_start_reauth(self.hass)
@@ -672,6 +699,10 @@ Updated Charges: %s\nCombined Charges: %s",
     def __process_repair_notification(
         self, hass: HomeAssistant, firmware: Firmware, pod: Pod
     ) -> None:
+        # The account may have been deleted since, along with its notices
+        if self._shutdown_requested:
+            return
+
         if firmware.update_available:
             # Home Assistant removes the issue along with the config entry
             entry_kwargs: Dict[str, Any] = {}
@@ -765,7 +796,7 @@ Updated Charges: %s\nCombined Charges: %s",
         return new_pods_by_id
 
     async def __async_update_pod_connection_status(
-        self, new_pods_by_id: Dict[int | None, Pod], slow_poll: bool
+        self, new_pods_by_id: Dict[int | None, Pod], slow_poll: bool, quick: bool
     ) -> Dict[int | None, Pod]:
         _LOGGER.debug("=== POD CONNECTION STATUS UPDATE ===")
 
@@ -776,11 +807,13 @@ Updated Charges: %s\nCombined Charges: %s",
         # keeps what this pod had before.
         for pod in new_pods_by_id.values():
             previous = previous_pods.get(pod.id)
-            fetched, connectivity_status = await self.__async_optional(
-                "connectivity status",
-                pod,
-                self.api.async_get_connectivity_status(pod=pod),
-            )
+            fetched, connectivity_status = False, None
+            if previous is None or not quick:
+                fetched, connectivity_status = await self.__async_optional(
+                    "connectivity status",
+                    pod,
+                    self.api.async_get_connectivity_status(pod=pod),
+                )
 
             if not fetched and previous is not None:
                 pod.connectivity_status = previous.connectivity_status
@@ -820,12 +853,14 @@ Updated Charges: %s\nCombined Charges: %s",
                     override = previous.charge_override
                 pod.charge_override = override
 
-                fetched, schedules = await self.__async_optional(
-                    "manual schedules",
-                    pod,
-                    self.api.async_get_manual_schedules(pod=pod),
-                    required=previous is None,
-                )
+                schedules = None
+                if previous is None or not quick:
+                    _, schedules = await self.__async_optional(
+                        "manual schedules",
+                        pod,
+                        self.api.async_get_manual_schedules(pod=pod),
+                        required=previous is None,
+                    )
                 if schedules is None:
                     schedules = previous.manual_schedules if previous else []
                 pod.manual_schedules = schedules

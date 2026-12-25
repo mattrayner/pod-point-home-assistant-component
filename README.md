@@ -421,6 +421,8 @@ Pod Point home chargers which appear in your Pod Point account, including Solo (
 
 This is a cloud integration: it polls the Pod Point servers (every 5 minutes) for your pods, connection status and recent charges. Your account, including the balance, and firmware information are checked every fifth update. Changes made by actions can take up to 10 minutes to be acknowledged by the pod.
 
+Pod Point temporarily block accounts which send many requests within a minute, and everything is unavailable until the next update which succeeds. Avoid automations which send commands every few seconds.
+
 The Signal Strength and Last Message Received sensors are disabled by default on new installations. Enable them from the device page.
 
 ## Use cases

@@ -2,18 +2,21 @@
 
 import asyncio
 from datetime import datetime, timedelta, timezone
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import issue_registry as ir
 from podpointclient.errors import (
     APIError,
     ApiConnectionError,
     ApiServerError,
     ApiTimeoutError,
+    AuthError,
     ChargeOverrideValidationError,
 )
 from podpointclient.factories import PodFactory
 import pytest
+import voluptuous as vol
 
 from custom_components.pod_point.const import (
     DOMAIN,
@@ -241,3 +244,135 @@ async def test_pod_lost_between_commands_is_not_sent_one(hass, bypass_get_data):
 
     assert error.value.translation_key == "pod_missing"
     assert len(sent) == 1
+
+
+EVERY_POLL = [
+    "async_get_all_pods",
+    "async_get_smart_charging_status",
+    "async_get_charger_charge_overrides",
+]
+FULL_POLL = [
+    "async_get_connectivity_status",
+    "async_get_manual_schedules",
+    "async_get_charges",
+]
+
+
+async def test_checks_after_commands_are_light(hass, bypass_get_data, freezer):
+    """Pod Point block accounts which send too many requests"""
+    with patch(
+        f"{CLIENT}.async_get_smart_charging_status", return_value="INACTIVE"
+    ), patch(
+        f"{CLIENT}.async_get_all_pods",
+        side_effect=lambda *args, **kwargs: PodFactory().build_pods(
+            {"pods": [POD_COMPLETE_FIXTURE]}
+        ),
+    ):
+        coordinator = (await set_up(hass)).runtime_data
+        before = coordinator.data[0]
+        api = coordinator.api
+
+        async def requests(check):
+            names = EVERY_POLL + FULL_POLL
+            mocks = {name: Mock(wraps=getattr(api, name)) for name in names}
+            with patch.multiple(api, **mocks):
+                await check()
+            return [name for name in names if mocks[name].call_count]
+
+        async def command():
+            await coordinator.async_command_sent(coordinator.data[0])
+
+        for _ in range(6):
+            assert await requests(command) == EVERY_POLL
+        after = coordinator.data[0]
+        assert after is not before
+        assert after.total_kwh == before.total_kwh > 0
+        assert after.current_kwh == before.current_kwh
+        assert after.last_charge_cost == before.last_charge_cost
+        assert after.connectivity_status is before.connectivity_status
+        assert after.manual_schedules is before.manual_schedules
+
+        # An ordinary poll is always complete
+        assert await requests(coordinator.async_refresh) == EVERY_POLL + FULL_POLL
+        # So is a check once the rest is old, as commands postpone the next poll
+        freezer.tick(timedelta(minutes=3))
+        assert await requests(command) == EVERY_POLL + FULL_POLL
+        assert await requests(command) == EVERY_POLL
+        # Or if the last one failed
+        coordinator.last_update_success = False
+        assert await requests(command) == EVERY_POLL + FULL_POLL
+
+
+async def test_stopping_a_script_during_its_command_checks_on_it(hass, bypass_get_data):
+    coordinator = (await set_up(hass)).runtime_data
+    started = asyncio.Event()
+
+    async def command():
+        started.set()
+        await asyncio.Event().wait()
+
+    with patch.object(coordinator, "async_request_refresh") as refresh:
+        script = hass.async_create_task(coordinator.async_send_command(command()))
+        await started.wait()
+        script.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await script
+        await hass.async_block_till_done()
+
+    refresh.assert_awaited_once()
+
+
+async def test_account_deleted_during_a_check(hass, bypass_get_data, caplog):
+    """The check carries on, but must not bring back a notice or ask for a sign in"""
+    entry = await set_up(hass)
+    coordinator = entry.runtime_data
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def slow_pods(*args, **kwargs):
+        started.set()
+        await release.wait()
+        raise AuthError(401, "expired")
+
+    with patch.object(coordinator.api, "async_get_all_pods", new=slow_pods):
+        check = hass.async_create_task(
+            coordinator.async_command_sent(coordinator.data[0])
+        )
+        await started.wait()
+        await hass.config_entries.async_remove(entry.entry_id)
+        release.set()
+        await check
+
+    assert "UnknownEntry" not in caplog.text
+    firmware = Mock(update_available=True)
+    process = "_PodPointDataUpdateCoordinator__process_repair_notification"
+    getattr(coordinator, process)(hass, firmware, coordinator.data[0])
+    assert not ir.async_get(hass).issues
+
+
+@pytest.mark.parametrize("hours", [1.5, 0.5, "1.5", "soon", None])
+async def test_charge_now_refuses_what_is_not_a_whole_number(
+    hass, bypass_get_data, hours
+):
+    await set_up(hass)
+    with patch(f"{CLIENT}.async_set_charge_override") as sent:
+        with pytest.raises(vol.Invalid):
+            await hass.services.async_call(
+                DOMAIN,
+                SERVICE_CHARGE_NOW,
+                {"config_entry_id": "test", "hours": hours},
+                blocking=True,
+            )
+    sent.assert_not_called()
+
+
+@pytest.mark.parametrize("hours", [1, 1.0, "1"])
+async def test_charge_now_accepts_whole_numbers(hass, bypass_get_data, hours):
+    await set_up(hass)
+    with patch(f"{CLIENT}.async_set_charge_override") as sent:
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_CHARGE_NOW,
+            {"config_entry_id": "test", "hours": hours},
+            blocking=True,
+        )
+    assert sent.call_args.kwargs["hours"] == 1

@@ -404,10 +404,10 @@ async def test_cloud_connection_without_data(hass, bypass_get_data):
     sensor = PodPointCloudConnectionSensor(coordinator, Mock(), 0)
 
     coordinator.data[0].connectivity_status = None
-    assert sensor.is_on is False
+    assert sensor.is_on is None
 
     with patch.object(PodPointCloudConnectionSensor, "pod", None):
-        assert sensor.is_on is False
+        assert sensor.is_on is None
 
 
 @pytest.mark.parametrize("platform", [binary_sensor, sensor, update])

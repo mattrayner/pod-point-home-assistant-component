@@ -1,7 +1,7 @@
 """Services for the Pod Point integration."""
 
 import logging
-from typing import List
+from typing import Any, List
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall, callback
@@ -35,6 +35,17 @@ class PodPointServiceValidationError(PodPointServiceException, ServiceValidation
     """The action was called with input which cannot be used."""
 
 
+def _whole_number(value: Any) -> int:
+    """Refuse fractions, as dropping them would make the charge shorter than asked."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as exception:
+        raise vol.Invalid("expected a whole number") from exception
+    if not number.is_integer():
+        raise vol.Invalid("expected a whole number")
+    return int(number)
+
+
 @callback
 def async_register_services(hass: HomeAssistant) -> None:
     """Register services for the Pod Point integration."""
@@ -52,13 +63,13 @@ def async_register_services(hass: HomeAssistant) -> None:
                 vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
                 vol.Optional(ATTR_DEVICE_ID): cv.string,
                 vol.Optional(ATTR_HOURS): vol.All(
-                    vol.Coerce(int), vol.Range(min=0, max=24)
+                    _whole_number, vol.Range(min=0, max=24)
                 ),
                 vol.Optional(ATTR_MINUTES): vol.All(
-                    vol.Coerce(int), vol.Range(min=0, max=59)
+                    _whole_number, vol.Range(min=0, max=59)
                 ),
                 vol.Optional(ATTR_SECONDS): vol.All(
-                    vol.Coerce(int), vol.Range(min=0, max=59)
+                    _whole_number, vol.Range(min=0, max=59)
                 ),
             }
         ),
