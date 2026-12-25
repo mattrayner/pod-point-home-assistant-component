@@ -90,6 +90,13 @@ class PodUpdateEntity(PodPointEntity, UpdateEntity):
         )
 
     @property
+    def has_update(self) -> bool:
+        """Home Assistant 2026.11+ asks this instead of comparing the versions."""
+        return self.pod.firmware is not None and bool(
+            self.pod.firmware.update_available
+        )
+
+    @property
     def pod(self) -> Pod:
         return self.coordinator.data[self.pod_id]
 
