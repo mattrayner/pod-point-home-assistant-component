@@ -80,8 +80,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: PodPointConfigEntry) -> 
     @callback
     def save_refresh_token(new_token: str) -> None:
         nonlocal refresh_token
-        # A reauthentication flow may already have replaced this client's token.
-        if entry.data.get(CONF_REFRESH_TOKEN) == refresh_token:
+        # A reauthentication flow may already have replaced the credentials or token
+        if (
+            entry.data.get(CONF_REFRESH_TOKEN) == refresh_token
+            and entry.data[CONF_EMAIL] == email
+            and entry.data[CONF_PASSWORD] == password
+        ):
             hass.config_entries.async_update_entry(
                 entry, data={**entry.data, CONF_REFRESH_TOKEN: new_token}
             )
@@ -93,7 +97,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: PodPointConfigEntry) -> 
         session=session,
         http_debug=http_debug,
         refresh_token=refresh_token,
-        on_refresh_token=save_refresh_token if refresh_token else None,
+        on_refresh_token=save_refresh_token,
     )
 
     # Setup our data coordinator
