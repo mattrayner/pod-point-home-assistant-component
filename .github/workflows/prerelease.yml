@@ -1,0 +1,42 @@
+# Early warning of what the next releases will break
+name: Pre-release tests
+
+on:
+  schedule:
+    - cron:  '0 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: "ubuntu-latest"
+    name: Run tests on pre-release Home Assistant
+    steps:
+      - name: Check out code from GitHub
+        uses: "actions/checkout@v7"
+      - name: Setup Python
+        uses: "actions/setup-python@v7"
+        with:
+          python-version: "3.14"
+      - name: Install requirements
+        run: |
+          python3 -m pip install -r requirements_test.txt -r requirements.txt
+          python3 -m pip install --pre --upgrade pytest-homeassistant podpointclient
+          python3 -m pip list | grep -iE "^(homeassistant|pytest-homeassistant|podpointclient) "
+      - name: Run tests
+        run: |
+          pytest \
+            -q \
+            --timeout=9 \
+            --log-file=pytest.log \
+            --log-file-level=WARNING \
+            -p no:sugar \
+            --ignore=tests/test_translations.py \
+            tests
+      - name: Show deprecation messages
+        if: always()
+        run: |
+          { grep -iE "deprecat|will be removed|will stop working|breaks in" pytest.log \
+            || echo "No deprecation messages logged"; } | sort | uniq -c

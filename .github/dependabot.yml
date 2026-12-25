@@ -1,4 +1,4 @@
-# Keeps the pinned validation actions up to date
+# Keeps the pinned validation actions and Python requirements up to date
 version: 2
 updates:
   - package-ecosystem: "github-actions"
@@ -8,3 +8,13 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    groups:
+      python:
+        patterns: ["*"]
+    ignore:
+      # Pinned to the minimum supported Home Assistant
+      - dependency-name: "pytest-homeassistant-custom-component"
