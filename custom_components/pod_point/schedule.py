@@ -441,13 +441,17 @@ def compute_charging_availability(
 
 
 def next_availability_change(pod: Pod, now: datetime) -> datetime | None:
-    """When charging next becomes available or unavailable, if that is known."""
+    """When charging next becomes available or unavailable, if that is known.
+
+    Also at midnight if some days have no schedule, as the reason names today.
+    """
     info = compute_charging_availability(pod, now)
+    moments = [info.available_from, info.available_to]
+    if info.source == "schedule" and _open_days(pod):
+        tz = _pod_tz(pod)
+        tomorrow = now.astimezone(tz).date() + timedelta(days=1)
+        moments.append(_to_utc_clamped(tomorrow, time.min, tz))
     return min(
-        (
-            moment
-            for moment in (info.available_from, info.available_to)
-            if moment is not None and moment > now
-        ),
+        (moment for moment in moments if moment is not None and moment > now),
         default=None,
     )

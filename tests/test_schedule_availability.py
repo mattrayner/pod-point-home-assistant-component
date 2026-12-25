@@ -7,7 +7,10 @@ from podpointclient.pod import Pod
 from podpointclient.schedule import Schedule, ScheduleStatus
 import pytest
 
-from custom_components.pod_point.schedule import compute_charging_availability
+from custom_components.pod_point.schedule import (
+    compute_charging_availability,
+    next_availability_change,
+)
 
 
 def _make_daily_schedules(
@@ -419,3 +422,16 @@ def test_weekly_gap_around_the_clocks_going_back(day):
     info = compute_charging_availability(pod, now=now)
     assert info.available is False
     assert info.available_from == now + timedelta(minutes=15)
+
+
+def test_reason_is_updated_at_midnight_after_an_open_day():
+    pod = _legacy([1, 3, 4, 5, 6, 7], start="00:00:00", end="06:00:00")
+    tuesday = datetime(2026, 12, 22, 23, 59, tzinfo=timezone.utc)
+
+    midnight = next_availability_change(pod, tuesday)
+    assert midnight == datetime(2026, 12, 23, tzinfo=timezone.utc)
+    before = compute_charging_availability(pod, now=tuesday)
+    after = compute_charging_availability(pod, now=midnight)
+    assert before.available is after.available is True
+    assert before.reason.startswith("No schedule is active today")
+    assert after.reason == "Inside active schedule window (Tue 00:00–Wed 06:00)"
