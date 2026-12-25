@@ -320,6 +320,7 @@ Updated Charges: %s\nCombined Charges: %s",
 
         # The coordinator logs once when updates start failing, and once on recovery.
         # Exception text can hold URLs and response bodies, so only the type is shown.
+        # Home Assistant adds the text to its debug log, once podpointclient has redacted it
         except (AuthError, SessionError) as exception:
             _LOGGER.debug("Recommending re-auth: %s", type(exception).__name__)
 

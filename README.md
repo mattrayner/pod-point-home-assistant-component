@@ -320,7 +320,7 @@ Option | Default | Description
 ---|---|---
 Cable status / sensors / charging switches / firmware sensor | On | Turn each group of entities on or off.
 Basic charging mode selector | On | Turn the **Basic charging mode** selector, for Pod Home chargers, on or off.
-Enable verbose HTTP logging | Off | Writes Pod Point responses to the debug log. Personal details, tokens and credentials are redacted, though you should still review verbose logs before sharing them.
+Enable verbose HTTP logging | Off | Writes Pod Point responses to the debug log. Personal details, tokens and credentials are redacted, though you should still review verbose logs before sharing them. Home Assistant's own messages about the integration include its title, which is your email address unless you have renamed it.
 
 ## Entity names
 

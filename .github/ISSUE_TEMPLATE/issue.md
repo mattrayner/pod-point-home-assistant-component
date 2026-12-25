@@ -34,6 +34,7 @@ A clear and concise description of what the bug is.
 ## Debug log
 
 <!-- To enable debug logs check this https://www.home-assistant.io/components/logger/ -->
+<!-- Before posting, check the logs for personal details. Home Assistant's own messages about the integration include its title, which is your email address unless you have renamed it. -->
 
 ```text
 
