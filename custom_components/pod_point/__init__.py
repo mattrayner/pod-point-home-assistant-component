@@ -183,6 +183,10 @@ def _async_remove_stale_devices(
     # A failed or empty refresh tells us nothing, so is not counted
     if not coordinator.last_update_success or not coordinator.data:
         return
+    # Entities are also updated between polls, which says nothing new about pods
+    if not coordinator.uncounted_response:
+        return
+    coordinator.uncounted_response = False
 
     device_registry = dr.async_get(hass)
     present = coordinator.present_pods
