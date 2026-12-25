@@ -84,7 +84,11 @@ async def test_command_rejection_and_optional_logs_redact_details(
     with patch(f"{CLIENT}.async_get_all_pods", side_effect=RuntimeError("SECRET_BOOM")):
         await coordinator.async_refresh()
     debug_records = [
-        r for r in caplog.records if r.getMessage() == "Unexpected error from Pod Point"
+        r
+        for r in caplog.records
+        if r.getMessage().startswith("Unexpected error from Pod Point (RuntimeError)")
     ]
     assert len(debug_records) == 1
     assert debug_records[0].exc_info is None
+    # Where it happened, but not the message
+    assert "coordinator.py" in debug_records[0].getMessage()

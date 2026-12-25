@@ -245,3 +245,26 @@ async def test_leaving_pod_home_reloads(hass, pod_home):
         await hass.async_block_till_done()
         assert hass.states.get(SELECT).state == STATE_UNAVAILABLE
         assert hass.states.get("switch.psl_123456_charging_allowed") is not None
+
+
+async def test_commands_do_not_confirm_leaving_pod_home(hass, pod_home):
+    """Their checks are only seconds apart, so can all get the same mistaken reply"""
+    with patch(
+        f"{CLIENT}.async_get_all_pods",
+        side_effect=lambda *args, **kwargs: PodFactory().build_pods(
+            {"pods": [POD_COMPLETE_FIXTURE]}
+        ),
+    ):
+        coordinator = (await set_up(hass)).runtime_data
+        pod_home[0].return_value = None
+        await coordinator.async_refresh()
+        for _ in range(3):
+            await coordinator.async_command_sent(coordinator.data[0])
+        await hass.async_block_till_done()
+
+        assert hass.states.get(SELECT).state != STATE_UNAVAILABLE
+        assert hass.states.get("switch.psl_123456_charging_allowed") is None
+
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+        assert hass.states.get("switch.psl_123456_charging_allowed") is not None
