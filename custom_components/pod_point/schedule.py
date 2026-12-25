@@ -11,6 +11,9 @@ from podpointclient.schedule import Schedule
 
 SOURCE_SMART_CHARGING = "smart_charging"
 
+# A window this short is how charging is blocked, rather than a time to charge
+BLOCKING_WINDOW = timedelta(seconds=1)
+
 DAY_NAMES: dict[int, str] = {
     1: "Monday",
     2: "Tuesday",
@@ -266,7 +269,11 @@ def compute_charging_availability(
             available_from=override.requested_at,
             available_to=None,
             source="always_on",
-            reason="Basic charging mode is set to Always on",
+            reason=(
+                "Basic charging mode is set to Always on"
+                if pod.is_pod_home
+                else "Manual charge mode is on"
+            ),
             schedules=schedule_entries,
             schedule_summary=schedule_summary,
         )
@@ -297,6 +304,8 @@ def compute_charging_availability(
         )
 
     for start, end in windows:
+        if start <= now_utc and end - start <= BLOCKING_WINDOW:
+            continue
         if start <= now_utc < end:
             reason = (
                 f"Inside active schedule window "

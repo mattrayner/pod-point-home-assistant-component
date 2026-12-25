@@ -539,6 +539,8 @@ Updated Charges: %s\nCombined Charges: %s",
             self._full_history_at is None
             or now - self._full_history_at >= timedelta(days=1)
         ):
+            # Even if it fails, so that new charges are still fetched until tomorrow
+            self._full_history_at = now
             all_charges = True
 
         page = 1

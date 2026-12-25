@@ -32,6 +32,7 @@ from .const import (
 )
 from .coordinator import PodPointConfigEntry, PodPointDataUpdateCoordinator
 from .schedule import (
+    BLOCKING_WINDOW,
     SOURCE_SMART_CHARGING,
     ChargingAvailability,
     compute_charging_availability,
@@ -366,7 +367,9 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
             day_offset = end_day - weekday
             end_date = end_date + timedelta(days=day_offset)
 
-        in_range = start_date <= now < end_date
+        in_range = (
+            start_date <= now < end_date and end_date - start_date > BLOCKING_WINDOW
+        )
 
         # Are we within the range for today?
         return in_range

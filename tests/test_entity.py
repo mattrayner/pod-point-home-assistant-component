@@ -424,6 +424,16 @@ async def test_charging_allowed_overnight(hass, bypass_get_data, now, allowed):
 
 
 @pytest.mark.asyncio
+async def test_charging_is_not_allowed_in_a_blocking_window(hass, bypass_get_data):
+    entity: PodPointEntity = await setup_entity(hass)
+    entity.pod.charge_schedules = week("00:00:00", "00:00:01", 0)
+
+    now = datetime(2026, 12, 9, 0, 0, 0, 500000)
+    with patch("custom_components.pod_point.entity.dt_util.now", return_value=now):
+        assert entity.charging_allowed is False
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "now,allowed",
     [
