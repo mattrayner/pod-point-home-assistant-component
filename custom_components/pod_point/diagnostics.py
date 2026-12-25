@@ -4,6 +4,7 @@ from typing import Any, Dict, List
 
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
+from podpointclient.charge import Charge
 from podpointclient.pod import Pod
 from podpointclient.schedule import Schedule
 
@@ -25,6 +26,20 @@ def _schedule_diagnostics(schedules: List[Schedule]) -> List[Dict[str, Any]]:
         }
         for schedule in schedules
     ]
+
+
+def _charge_diagnostics(charge: Charge, pods: List[Pod]) -> Dict[str, Any]:
+    """Describe a charge, without ids or its address, to explain missing energy."""
+    return {
+        "starts_at": charge.starts_at,
+        "ends_at": charge.ends_at,
+        "kwh_used": charge.kwh_used,
+        "duration": charge.duration,
+        "has_cost": charge.energy_cost is not None,
+        # None and False are kept apart, as only True counts as a home charge
+        "home": charge.location.home,
+        "matches_a_pod": charge.pod.id in {pod.unit_id for pod in pods},
+    }
 
 
 def _pod_diagnostics(pod: Pod) -> Dict[str, Any]:
@@ -78,5 +93,9 @@ async def async_get_config_entry_diagnostics(
             else None
         ),
         "charges": coordinator.charge_counts,
+        "recent_charges": [
+            _charge_diagnostics(charge, coordinator.data)
+            for charge in getattr(coordinator, "recent_charges", [])[:3]
+        ],
         "pods": [_pod_diagnostics(pod) for pod in coordinator.data],
     }
