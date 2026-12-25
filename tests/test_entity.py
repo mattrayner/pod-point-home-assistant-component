@@ -491,8 +491,8 @@ async def test_charging_outside_the_schedule(
     pod.last_message_at = None
     config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
 
-    with patch.object(PodPointEntity, "charging_allowed", False):
-        entity = PodPointEntity(coordinator, config_entry, 0)
+    pod.charge_schedules = week("00:00:00", "00:00:01", 0)
+    entity = PodPointEntity(coordinator, config_entry, 0)
 
     assert entity.extra_state_attributes[ATTR_STATE] == expected
 

@@ -128,7 +128,9 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
     def __update_attrs(self) -> None:
         pod: Pod = self.pod
         # Kept so that everything an entity reports is from the same moment
-        self.availability: ChargingAvailability = compute_charging_availability(pod)
+        self.availability: ChargingAvailability = compute_charging_availability(
+            pod, now=dt_util.utcnow()
+        )
 
         attrs = {
             "attribution": ATTRIBUTION,
@@ -159,7 +161,10 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
         is_charging_state = state == ATTR_STATE_CHARGING
         is_override_charge_mode = pod.charge_mode == ChargeMode.OVERRIDE
         is_manual_charge_mode = pod.charge_mode == ChargeMode.MANUAL
-        charging_not_allowed = self.charging_allowed is False
+        charging_not_allowed = not (
+            self.availability.source == SOURCE_SMART_CHARGING
+            or self.availability.available is True
+        )
         should_be_waiting_state = is_available_state and charging_not_allowed
         # The car can be charging outside the schedule, for example from solar
         is_actually_charging = (pod.charging_state or "").lower() == ATTR_STATE_CHARGING

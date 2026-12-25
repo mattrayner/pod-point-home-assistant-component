@@ -244,11 +244,12 @@ async def handle_stop_charge_now(
     api: PodPointClient = coordinator.api
     pod = get_target_pod(hass, coordinator, call.data.get(ATTR_DEVICE_ID))
 
-    if not await coordinator.async_send_command(
+    confirmed = await coordinator.async_send_command(
         api.async_delete_charge_override(pod=pod)
-    ):
+    )
+    # Refresh even if unconfirmed, as the override may still have been removed
+    await coordinator.async_command_sent(pod)
+    if not confirmed:
         raise PodPointServiceException(
             translation_domain=DOMAIN, translation_key="command_rejected"
         )
-
-    await coordinator.async_command_sent(pod)
