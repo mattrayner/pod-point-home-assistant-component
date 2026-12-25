@@ -264,7 +264,9 @@ def _expand_windows(
     merged: list[tuple[datetime, datetime]] = []
     for start_utc, end_utc in sorted(windows):
         if merged and start_utc <= merged[-1][1]:
-            merged[-1] = (merged[-1][0], max(merged[-1][1], end_utc))
+            # One which only blocks charging does not make the one before it longer
+            if end_utc - start_utc > BLOCKING_WINDOW:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], end_utc))
         else:
             merged.append((start_utc, end_utc))
     return merged
@@ -383,9 +385,16 @@ def compute_charging_availability(
     windows = [each for each in windows if each[1] - each[0] > BLOCKING_WINDOW]
     for start, end in windows:
         if start <= now_utc < end:
+            start_local, end_local = start.astimezone(tz), end.astimezone(tz)
+            days = ("", "")
+            if end - start > timedelta(days=1):
+                days = (
+                    f"{DAY_SHORT[start_local.isoweekday()]} ",
+                    f"{DAY_SHORT[end_local.isoweekday()]} ",
+                )
             reason = (
                 f"Inside active schedule window "
-                f"({start.astimezone(tz):%H:%M}–{end.astimezone(tz):%H:%M})"
+                f"({days[0]}{start_local:%H:%M}–{days[1]}{end_local:%H:%M})"
                 if now_local.isoweekday() not in open_days
                 else "No schedule is active today, so charging is allowed at any time"
             )

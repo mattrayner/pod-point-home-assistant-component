@@ -376,7 +376,7 @@ Updated Charges: %s\nCombined Charges: %s",
                 translation_domain=DOMAIN,
                 translation_key="unexpected_error",
                 translation_placeholders={"error": type(exception).__name__},
-            ) from exception
+            ) from None  # Home Assistant logs the cause, with its message
 
     @callback
     def async_update_listeners(self) -> None:

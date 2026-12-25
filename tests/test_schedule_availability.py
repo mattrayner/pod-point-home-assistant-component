@@ -377,3 +377,21 @@ def test_pod_home_day_which_is_off_is_not_open():
     now = datetime(2026, 12, 19, 12, tzinfo=timezone.utc)
 
     assert compute_charging_availability(pod, now=now).available is False
+
+
+def test_blocking_window_does_not_lengthen_an_open_day():
+    pod = _legacy(range(1, 7), start="00:00:00", end="00:00:01")
+    now = datetime(2026, 12, 20, 12, tzinfo=timezone.utc)
+
+    info = compute_charging_availability(pod, now=now)
+    assert info.available_to == datetime(2026, 12, 21, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 21, tzinfo=timezone.utc)
+    assert compute_charging_availability(pod, now=now).available is False
+
+
+def test_reason_names_the_days_of_a_window_which_began_on_an_open_day():
+    pod = _legacy(range(1, 7), start="00:00:00")
+    now = datetime(2026, 12, 21, 1, tzinfo=timezone.utc)
+
+    info = compute_charging_availability(pod, now=now)
+    assert info.reason == "Inside active schedule window (Sun 00:00–Mon 05:00)"

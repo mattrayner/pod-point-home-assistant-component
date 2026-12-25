@@ -91,4 +91,5 @@ async def test_command_rejection_and_optional_logs_redact_details(
     assert len(debug_records) == 1
     assert debug_records[0].exc_info is None
     # Where it happened, but not the message
+    assert "SECRET_BOOM" not in caplog.text
     assert "coordinator.py" in debug_records[0].getMessage()
