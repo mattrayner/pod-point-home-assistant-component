@@ -129,7 +129,7 @@ async def test_signal_strength_without_evses(hass, bypass_get_data):
     coordinator = await subject_with_data(hass)
     coordinator.data[0].connectivity_status = Mock(evses=[])
 
-    assert PodPointSignalStrengthSensor(coordinator, Mock(), 0).native_value == 0
+    assert PodPointSignalStrengthSensor(coordinator, Mock(), 0).native_value is None
 
 
 async def test_update_entity_without_firmware(hass, bypass_get_data):

@@ -156,7 +156,7 @@ async def test_total_energy_pod_sensor(hass, bypass_get_data):
 
     assert SensorDeviceClass.ENERGY == total_energy.device_class
     assert total_energy.icon is None
-    assert SensorStateClass.TOTAL_INCREASING == total_energy.state_class
+    assert SensorStateClass.TOTAL == total_energy.state_class
     assert 0.0 == total_energy.native_value
     assert UnitOfEnergy.KILO_WATT_HOUR == total_energy.native_unit_of_measurement
     assert True is total_energy.is_on
@@ -326,20 +326,12 @@ async def test_last_charge_cost_pod_sensor(hass, bypass_get_data):
     assert "last_completed_charge_cost" == last_charge.translation_key
 
     assert "monetary" == last_charge.device_class
-    assert 0 == last_charge.native_value
+    assert last_charge.native_value is None
     assert {
-        "amount": 0.0,
+        "amount": None,
         "currency": "GBP",
-        "formatted": "0.0 GBP",
-        "raw": 0,
-    } == last_charge.extra_state_attributes
-
-    assert 0.0 == last_charge.native_value
-    assert {
-        "amount": 0.0,
-        "currency": "GBP",
-        "formatted": "0.0 GBP",
-        "raw": 0,
+        "formatted": None,
+        "raw": None,
     } == last_charge.extra_state_attributes
 
     setattr(last_charge.pod, "last_charge_cost", 9945)
@@ -438,12 +430,12 @@ async def test_signal_strength_sensor(hass, bypass_get_data):
 
     assert SensorDeviceClass.SIGNAL_STRENGTH == signal_strength.device_class
     assert signal_strength.icon is None
-    assert 0 == signal_strength.native_value
+    assert signal_strength.native_value is None
     assert signal_strength.extra_state_attributes == {
         "attribution": "Data provided by https://pod-point.com/",
-        "connection_quality": 0,
+        "connection_quality": None,
         "integration": "pod_point",
-        "signal_strength": 0,
+        "signal_strength": None,
     }
 
 
@@ -483,5 +475,7 @@ async def test_cost_sensors_use_the_account_currency(
     for cost in (sensors[6], sensors[7]):
         assert cost.native_unit_of_measurement == expected
         assert cost.extra_state_attributes["currency"] == expected
-        # Without a state class there are no long-term statistics to conflict
-        assert cost.state_class is None
+
+    # Only the total has long-term statistics
+    assert sensors[6].state_class == SensorStateClass.TOTAL
+    assert sensors[7].state_class is None
