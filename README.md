@@ -42,7 +42,7 @@ Home Assistant is free software which runs in your home and brings your smart de
 
 It works through your Pod Point account over the internet, so it needs the charger to be online.
 
-![example][exampleimg]
+![Dashboard card showing the charger's status, controls, energy and costs][exampleimg]
 ![example][chargetimeimg]
 
 ## What you need
@@ -676,7 +676,7 @@ make test
 [commits]: https://github.com/mattrayner/pod-point-home-assistant-component/commits/master
 [hacs]: https://github.com/hacs/integration
 [hacsbadge]: https://img.shields.io/badge/HACS-Default-orange.svg?style=for-the-badge
-[exampleimg]: https://github.com/mattrayner/pod-point-home-assistant-component/raw/48fdfe237f68c22d4098e8904926f534fdd49819/example.png
+[exampleimg]: https://github.com/mattrayner/pod-point-home-assistant-component/raw/master/example.png
 [whichpodimg]: https://github.com/mattrayner/pod-point-home-assistant-component/raw/bdb27d901f2bee5a741abb712785521b96191395/which_pod.png
 [forum-shield]: https://img.shields.io/badge/community-forum-brightgreen.svg?style=for-the-badge
 [forum]: https://community.home-assistant.io/
