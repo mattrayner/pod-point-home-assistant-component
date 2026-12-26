@@ -15,6 +15,7 @@ from podpointclient.errors import (
     AuthError,
 )
 from podpointclient.factories import PodFactory, UserFactory
+from podpointclient.smart_charging import SmartCharging
 import pytest
 
 from custom_components.pod_point import ABSENCES
@@ -29,7 +30,7 @@ FIRST_LOAD_OPTIONAL = [
     "async_get_firmware",
     "async_get_connectivity_status",
 ]
-OPTIONAL = FIRST_LOAD_OPTIONAL + ["async_get_smart_charging_status"]
+OPTIONAL = FIRST_LOAD_OPTIONAL + ["async_get_smart_charging"]
 POD_HOME = ["async_get_charger_charge_overrides", "async_get_manual_schedules"]
 STATUS = "sensor.psl_123456_status"
 
@@ -86,7 +87,8 @@ async def test_previous_values_are_kept(hass, bypass_get_data, caplog, name):
 async def test_pod_home_values_are_kept(hass, bypass_get_data, name):
     override, schedules = object(), [object()]
     with patch(
-        f"{CLIENT}.async_get_smart_charging_status", return_value="INACTIVE"
+        f"{CLIENT}.async_get_smart_charging",
+        return_value=SmartCharging({"status": "INACTIVE"}),
     ), patch(f"{CLIENT}.{POD_HOME[0]}", return_value=None), patch(
         f"{CLIENT}.{POD_HOME[1]}", return_value=[]
     ):
@@ -163,7 +165,7 @@ async def test_slow_requests(hass, bypass_get_data):
     """The account and smart charging status are only fetched now and then"""
     account = UserFactory().build_user(USER_COMPLETE_FIXTURE)
     with patch(f"{CLIENT}.async_get_user", return_value=account) as user, patch(
-        f"{CLIENT}.async_get_smart_charging_status", return_value=None
+        f"{CLIENT}.async_get_smart_charging", return_value=None
     ) as status:
         coordinator = (await set_up(hass)).runtime_data
         for _ in range(4):
@@ -178,7 +180,7 @@ async def test_slow_requests(hass, bypass_get_data):
 
 async def test_first_load_without_smart_charging_is_retried(hass, bypass_get_data):
     """The entities depend on it, so a guess would create the wrong ones"""
-    with failing("async_get_smart_charging_status"):
+    with failing("async_get_smart_charging"):
         entry = await set_up(hass)
 
     assert entry.state is ConfigEntryState.SETUP_RETRY
@@ -187,7 +189,8 @@ async def test_first_load_without_smart_charging_is_retried(hass, bypass_get_dat
 
 async def test_pod_home_is_checked_every_poll(hass, bypass_get_data):
     with patch(
-        f"{CLIENT}.async_get_smart_charging_status", return_value="INACTIVE"
+        f"{CLIENT}.async_get_smart_charging",
+        return_value=SmartCharging({"status": "INACTIVE"}),
     ) as status:
         coordinator = (await set_up(hass)).runtime_data
 
@@ -196,7 +199,7 @@ async def test_pod_home_is_checked_every_poll(hass, bypass_get_data):
         await coordinator.async_refresh()
         assert coordinator.data[0].smart_charging_status == "INACTIVE"
 
-        status.return_value = "INACTIVE"
+        status.return_value = SmartCharging({"status": "INACTIVE"})
         await coordinator.async_refresh()
         status.return_value = None
         await coordinator.async_refresh()

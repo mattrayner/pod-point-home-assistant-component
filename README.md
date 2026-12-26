@@ -44,6 +44,8 @@ Platform | Description
 `sensor` (Charge schedule) | Summary of the pod's charging schedule, such as `Daily 00:30–04:30`, or `Blocked` if it only blocks charging (`Blocked Mon, Tue` if only on those days), with each day in the `schedules` attribute.
 `sensor` (Charging available from) | When the current or next charging window starts.
 `sensor` (Charging available to) | When the current or next charging window ends. During a boost, when the boost ends, even if your schedule then carries on.
+`sensor` (Vehicle battery) | Battery level of the vehicle linked to the pod in the Pod Point app, if there is one. It comes from the vehicle's manufacturer, so can be hours old: see the `last_updated` attribute. Only on Pod Home chargers.
+`sensor` (Vehicle charge limit) | Battery level at which that vehicle stops charging.
 `binary_sensor` (Charging available) | Whether the pod will charge now, with a `reason`. Unknown when smart charging is on and has not yet decided. The `charger_` attributes are what the charger itself reports.
 `sensor` (Signal Strength) | Shows WiFi signal strength of a given pod.
 `sensor` (Last message received) | When was a message last received from a given pod.

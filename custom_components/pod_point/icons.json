@@ -56,6 +56,12 @@
             },
             "account_balance": {
                 "default": "mdi:account-cash"
+            },
+            "vehicle_battery": {
+                "default": "mdi:car-battery"
+            },
+            "vehicle_charge_limit": {
+                "default": "mdi:battery-lock"
             }
         },
         "select": {

@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import aiohttp
 from homeassistant.helpers import entity_registry as er
+from podpointclient.smart_charging import SmartCharging
 import pytest
 
 from custom_components.pod_point.const import DOMAIN
@@ -187,6 +188,8 @@ async def test_values(hass, pod_point):
         "sensor.psl_123456_total_charging_time": "14400",
         "sensor.psl_123456_total_cost": "2.04",
         "sensor.psl_123456_total_energy": "6.0",
+        "sensor.psl_123456_vehicle_battery": "12",
+        "sensor.psl_123456_vehicle_charge_limit": "12",
     }.items():
         assert state(hass, entity) == value, entity
 
@@ -195,3 +198,25 @@ async def test_values(hass, pod_point):
     ).attributes
     assert attributes["charger_offering_energy"] is True
     assert attributes["charger_reason"] == "CHARGE_NOW"
+
+
+async def test_vehicle_linked_later(hass, pod_point):
+    """The vehicle can be linked in the app, or unlinked, at any time"""
+    battery = "sensor.psl_123456_vehicle_battery"
+    link = {"isPrimary": True, "vehicle": {"chargeState": {"batteryLevelPercent": 55}}}
+    api = "podpointclient.client.PodPointClient.async_get_smart_charging"
+    with patch(api, return_value=SmartCharging({"status": "INACTIVE"})) as smart:
+        entry = await set_up(hass)
+        assert hass.states.get(battery) is None
+
+        for reply, value in (
+            (SmartCharging({"status": "INACTIVE", "vehicleLinks": [link]}), "55"),
+            # Smart charging missing from one reply says nothing about the vehicle
+            (None, "55"),
+            (SmartCharging({"status": "INACTIVE", "vehicleLinks": []}), "unknown"),
+        ):
+            smart.return_value = reply
+            await entry.runtime_data.async_refresh()
+            await hass.async_block_till_done()
+            assert hass.states.get(battery).state == value
+            assert "battery" != hass.states.get(battery).attributes.get("device_class")

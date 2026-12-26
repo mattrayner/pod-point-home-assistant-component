@@ -19,6 +19,7 @@ from podpointclient.errors import (
     SignInError,
 )
 from podpointclient.factories import PodFactory
+from podpointclient.smart_charging import SmartCharging
 import pytest
 import voluptuous as vol
 
@@ -129,9 +130,9 @@ async def test_commands_in_quick_succession_are_all_sent(hass, bypass_get_data):
         return True
 
     async def get_status(*args, **kwargs):
-        return status
+        return SmartCharging({"status": status})
 
-    with patch(f"{CLIENT}.async_get_smart_charging_status", new=get_status), patch(
+    with patch(f"{CLIENT}.async_get_smart_charging", new=get_status), patch(
         f"{CLIENT}.async_delete_charge_override", new=stop
     ), patch(f"{CLIENT}.async_set_charge_mode_manual", new=smart_off), patch(
         f"{CLIENT}.async_set_basic_charge_mode_always_on", new=always_on
@@ -255,7 +256,7 @@ async def test_pod_lost_between_commands_is_not_sent_one(hass, bypass_get_data):
 
 EVERY_POLL = [
     "async_get_all_pods",
-    "async_get_smart_charging_status",
+    "async_get_smart_charging",
     "async_get_charger_charge_overrides",
 ]
 FULL_POLL = [
@@ -268,7 +269,8 @@ FULL_POLL = [
 async def test_checks_after_commands_are_light(hass, bypass_get_data, freezer):
     """Pod Point block accounts which send too many requests"""
     with patch(
-        f"{CLIENT}.async_get_smart_charging_status", return_value="INACTIVE"
+        f"{CLIENT}.async_get_smart_charging",
+        return_value=SmartCharging({"status": "INACTIVE"}),
     ), patch(
         f"{CLIENT}.async_get_all_pods",
         side_effect=lambda *args, **kwargs: PodFactory().build_pods(
@@ -430,7 +432,8 @@ async def test_manual_refresh_behind_command_check_does_not_downgrade(
 ):
     """A manual refresh waiting behind a command check still performs a full poll."""
     with patch(
-        f"{CLIENT}.async_get_smart_charging_status", return_value="INACTIVE"
+        f"{CLIENT}.async_get_smart_charging",
+        return_value=SmartCharging({"status": "INACTIVE"}),
     ), patch(
         f"{CLIENT}.async_get_all_pods",
         side_effect=lambda *args, **kwargs: PodFactory().build_pods(
@@ -506,7 +509,8 @@ async def test_listener_and_timer_during_command_check_stay_full_polls(
 ):
     """A refresh triggered by a listener or timer scheduled during a check is a full poll."""
     with patch(
-        f"{CLIENT}.async_get_smart_charging_status", return_value="INACTIVE"
+        f"{CLIENT}.async_get_smart_charging",
+        return_value=SmartCharging({"status": "INACTIVE"}),
     ), patch(
         f"{CLIENT}.async_get_all_pods",
         side_effect=lambda *args, **kwargs: PodFactory().build_pods(
