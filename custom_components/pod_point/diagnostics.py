@@ -38,7 +38,8 @@ def _charge_diagnostics(charge: Charge, pods: List[Pod]) -> Dict[str, Any]:
         "has_cost": charge.energy_cost is not None,
         # None and False are kept apart, as only True counts as a home charge
         "home": charge.location.home,
-        "matches_a_pod": charge.pod.id in {pod.unit_id for pod in pods},
+        "matches_a_pod": charge.pod.id is not None
+        and charge.pod.id in {pod.unit_id for pod in pods if pod.unit_id is not None},
     }
 
 
@@ -84,6 +85,7 @@ async def async_get_config_entry_diagnostics(
     if coordinator is None:
         return diagnostics
 
+    pods = coordinator.data or []
     return {
         **diagnostics,
         "last_update_success": coordinator.last_update_success,
@@ -94,8 +96,7 @@ async def async_get_config_entry_diagnostics(
         ),
         "charges": coordinator.charge_counts,
         "recent_charges": [
-            _charge_diagnostics(charge, coordinator.data)
-            for charge in coordinator.recent_charges
+            _charge_diagnostics(charge, pods) for charge in coordinator.recent_charges
         ],
-        "pods": [_pod_diagnostics(pod) for pod in coordinator.data],
+        "pods": [_pod_diagnostics(pod) for pod in pods],
     }

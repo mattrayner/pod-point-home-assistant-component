@@ -31,7 +31,6 @@
             "unknown": "Unexpected error. Please check the logs."
         },
         "abort": {
-            "single_instance_allowed": "Only a single instance is allowed.",
             "reauth_successful": "Re-authentication was successful",
             "already_configured": "Pod is already configured.",
             "wrong_account": "Sign in with the account already configured for this integration.",
@@ -55,7 +54,7 @@
                     "sensor": "Create the sensors.",
                     "switch": "Create the charging switches.",
                     "update": "Create the firmware update entity.",
-                    "http_debug": "Writes Pod Point responses, including personal details, to the debug log. Only enable while troubleshooting."
+                    "http_debug": "Writes Pod Point responses to the debug log. Personal details, tokens and credentials are redacted, though you should still review logs before sharing them. Only enable while troubleshooting."
                 }
             }
         }
@@ -239,7 +238,7 @@
                     "description": "How many minutes would you like to enable 'Charge Now' for?"
                 },
                 "seconds": {
-                    "name": "Seconds(s)",
+                    "name": "Second(s)",
                     "description": "How many seconds would you like to enable 'Charge Now' for?"
                 }
             }

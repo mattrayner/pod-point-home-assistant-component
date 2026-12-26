@@ -178,6 +178,25 @@ async def test_diagnostics_describe_recent_charges(hass, bypass_get_data):
     }
 
 
+async def test_diagnostics_none_ids_do_not_match_and_none_data_is_safe(
+    hass, bypass_get_data
+):
+    entry = await set_up(hass)
+    coordinator = entry.runtime_data
+    charge = ChargeFactory().build_charges(CHARGES_COMPLETE_FIXTURE)[0]
+    charge.pod.id = None
+    coordinator.data[0].unit_id = None
+    coordinator.recent_charges = [charge]
+
+    result = await async_get_config_entry_diagnostics(hass, entry)
+    assert result["recent_charges"][0]["matches_a_pod"] is False
+
+    coordinator.data = None
+    result = await async_get_config_entry_diagnostics(hass, entry)
+    assert result["pods"] == []
+    assert result["recent_charges"][0]["matches_a_pod"] is False
+
+
 def test_dhcp_matches_on_host_name_alone():
     manifest = json.loads(
         (

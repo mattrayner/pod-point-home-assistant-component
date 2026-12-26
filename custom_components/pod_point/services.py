@@ -1,6 +1,8 @@
 """Services for the Pod Point integration."""
 
+from decimal import Decimal, InvalidOperation
 import logging
+import math
 from typing import Any, List
 
 from homeassistant.config_entries import ConfigEntryState
@@ -24,7 +26,7 @@ from .const import (
 )
 from .coordinator import PodPointConfigEntry, PodPointDataUpdateCoordinator
 
-_LOGGER: logging.Logger = logging.getLogger(__package__)
+_LOGGER: logging.Logger = logging.getLogger(__name__)
 
 
 class PodPointServiceException(HomeAssistantError):
@@ -39,13 +41,29 @@ def _whole_number(value: Any) -> int:
     """Refuse fractions, as dropping them would make the charge shorter than asked."""
     if isinstance(value, bool):
         raise vol.Invalid("expected a whole number")
-    try:
-        number = float(value)
-    except (TypeError, ValueError) as exception:
-        raise vol.Invalid("expected a whole number") from exception
-    if not number.is_integer():
-        raise vol.Invalid("expected a whole number")
-    return int(number)
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        if not math.isfinite(value) or not value.is_integer():
+            raise vol.Invalid("expected a whole number")
+        return int(value)
+    if isinstance(value, str):
+        try:
+            number = Decimal(value)
+        except InvalidOperation as exception:
+            raise vol.Invalid("expected a whole number") from exception
+        # Writing out a number such as 1e999999999 in full would take all the memory
+        if (
+            not number.is_finite()
+            or number.adjusted() > 9
+            or number != number.to_integral_value()
+        ):
+            raise vol.Invalid("expected a whole number")
+        try:
+            return int(number)
+        except (ValueError, OverflowError) as exception:
+            raise vol.Invalid("expected a whole number") from exception
+    raise vol.Invalid("expected a whole number")
 
 
 @callback

@@ -5,6 +5,7 @@ Data coordinator for pod point client
 import asyncio
 from datetime import datetime, timedelta, timezone
 import logging
+import traceback
 from typing import Any, Awaitable, Coroutine, Dict, List, Set, Tuple, cast
 
 import aiohttp
@@ -27,6 +28,7 @@ from podpointclient.errors import (
     AuthError,
     ChargeOverrideValidationError,
     SessionError,
+    SignInError,
 )
 from podpointclient.pod import Firmware, Pod
 from podpointclient.user import User
@@ -34,7 +36,7 @@ from podpointclient.user import User
 from .const import DOMAIN, LIMITED_POD_INCLUDES
 from .schedule import async_load_time_zone, next_availability_change
 
-_LOGGER: logging.Logger = logging.getLogger(__package__)
+_LOGGER: logging.Logger = logging.getLogger(__name__)
 
 type PodPointConfigEntry = ConfigEntry[PodPointDataUpdateCoordinator]
 
@@ -58,6 +60,8 @@ def failure_reason(exception: Exception) -> str:
         return "timed out"
     if isinstance(exception, (ApiConnectionError, aiohttp.ClientError)):
         return "connection failed"
+    if isinstance(exception, SignInError):
+        return f"unexpected reply when signing in, status {status}"
     return f"unexpected reply, status {status}"
 
 
@@ -129,11 +133,12 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
         self._full_history_at: datetime | None = None
         # Set by each successful poll, until absences have been counted for it
         self.uncounted_response = False
-        self._command_checks = 0
         self._full_poll_at: datetime | None = None
         self._newest_charge_id: int | None = None  # From any location, to page back to
         # When each pod, by id, was last sent a command
         self.command_sent_at: Dict[int | None, datetime] = {}
+        # Tasks currently running a post-command refresh
+        self._command_check_tasks: set[asyncio.Task[Any]] = set()
 
         super().__init__(
             hass,
@@ -147,13 +152,15 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
         """Update data via library."""
         try:
             _LOGGER.debug("Updating pods and charges")
+            task = asyncio.current_task()
+            is_command_check = task is not None and task in self._command_check_tasks
             new_pods: List[Pod] = []
             self.pod_dict = None
 
             # Pod Point block accounts which send too many requests, so with recent data
             # the check after a command only fetches what a command can change
             after_command = (
-                self._command_checks > 0
+                is_command_check
                 and self._full_poll_at is not None
                 and self.update_interval is not None
                 and dt_util.utcnow() - self._full_poll_at < self.update_interval / 2
@@ -200,7 +207,7 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
 
             # Fetch connection status data for pods
             new_pods_by_id = await self.__async_update_pod_connection_status(
-                new_pods_by_id, slow_poll, quick
+                new_pods_by_id, slow_poll, quick, after_command
             )
 
             # Determine if we should fetch for all charges, or just the most recent for a user.
@@ -274,8 +281,10 @@ Updated Charges: %s\nCombined Charges: %s",
 
                 pod.charges.append(charge)
                 pod.total_kwh = pod.total_kwh + (charge.kwh_used or 0)
+                # Not duration, which is how many minutes the car was plugged in for. Only
+                # some old charges have no charging time
                 pod.total_charge_seconds = pod.total_charge_seconds + (
-                    charge.duration or 0
+                    charge.charging_duration.raw or 0
                 )
 
                 charge_cost = charge.energy_cost or 0
@@ -316,6 +325,7 @@ Updated Charges: %s\nCombined Charges: %s",
 
         # The coordinator logs once when updates start failing, and once on recovery.
         # Exception text can hold URLs and response bodies, so only the type is shown.
+        # Home Assistant adds the text to its debug log, once podpointclient has redacted it
         except (AuthError, SessionError) as exception:
             _LOGGER.debug("Recommending re-auth: %s", type(exception).__name__)
 
@@ -362,18 +372,26 @@ Updated Charges: %s\nCombined Charges: %s",
             ) from exception
 
         except Exception as exception:
-            _LOGGER.debug("Unexpected error from Pod Point", exc_info=True)
+            # Without the message, which can hold personal details
+            _LOGGER.debug(
+                "Unexpected error from Pod Point (%s)\n%s",
+                type(exception).__name__,
+                "".join(traceback.format_tb(exception.__traceback__)),
+            )
             raise UpdateFailed(
                 translation_domain=DOMAIN,
                 translation_key="unexpected_error",
                 translation_placeholders={"error": type(exception).__name__},
-            ) from exception
+            ) from None  # Home Assistant logs the cause, with its message
 
     @callback
     def async_update_listeners(self) -> None:
         """Update the entities, and again once a schedule or boost starts or ends."""
         super().async_update_listeners()
         self.__cancel_boundary_update()
+
+        if not self.last_update_success:
+            return
 
         now = dt_util.utcnow()
         changes = [
@@ -420,8 +438,14 @@ Updated Charges: %s\nCombined Charges: %s",
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="auth_failed"
             ) from exception
-        except (ApiConnectionError, aiohttp.ClientError, TimeoutError) as exception:
-            # The change may still have been made, so check
+        except (
+            ApiConnectionError,
+            SignInError,
+            aiohttp.ClientError,
+            TimeoutError,
+        ) as exception:
+            # The change may still have been made, so check. After a SignInError, by an
+            # earlier request of the same command
             if not _is_blocked(exception):
                 await self.__async_uncancelled(self.async_request_refresh())
             raise HomeAssistantError(
@@ -440,13 +464,13 @@ Updated Charges: %s\nCombined Charges: %s",
                 _LOGGER.warning(
                     "Pod Point rejected command (%s): %s",
                     exception.status,
-                    exception,
+                    failure_reason(exception),
                 )
             else:
                 _LOGGER.debug(
                     "Unreadable Pod Point reply (%s): %s",
                     exception.status,
-                    exception,
+                    type(exception).__name__,
                 )
                 await self.__async_uncancelled(self.async_request_refresh())
             raise HomeAssistantError(
@@ -465,11 +489,14 @@ Updated Charges: %s\nCombined Charges: %s",
     async def __async_check_command(self) -> None:
         # Straight away, as Home Assistant skips the next command of a script without an
         # error if its entity still looks unavailable. A requested refresh can wait 10s
-        self._command_checks += 1
+        task = asyncio.current_task()
+        if task is not None:
+            self._command_check_tasks.add(task)
         try:
             await self.async_refresh()
         finally:
-            self._command_checks -= 1
+            if task is not None:
+                self._command_check_tasks.discard(task)
 
     async def __async_uncancelled(self, refresh: Coroutine[Any, Any, None]) -> None:
         """Finish a refresh even if the script which is waiting for it is stopped.
@@ -490,7 +517,7 @@ Updated Charges: %s\nCombined Charges: %s",
         Authentication errors, and being told to stop, still fail the poll. So does any
         error if the request is required, as there is no earlier value to keep.
         """
-        name = what if pod is None else f"{what} for {pod.ppid}"
+        key = what if pod is None else f"{what}:{pod.id}"
         try:
             result = await request
         except (AuthError, SessionError):
@@ -498,18 +525,18 @@ Updated Charges: %s\nCombined Charges: %s",
         except APIError as exception:
             if required or _is_blocked(exception):
                 raise
-            if name not in self._failing_requests:
-                self._failing_requests.add(name)
+            if key not in self._failing_requests:
+                self._failing_requests.add(key)
                 _LOGGER.warning(
                     "Could not fetch %s from Pod Point: %s",
-                    name,
+                    what,
                     failure_reason(exception),
                 )
             return (False, None)
 
-        if name in self._failing_requests:
-            self._failing_requests.remove(name)
-            _LOGGER.info("Fetching %s from Pod Point recovered", name)
+        if key in self._failing_requests:
+            self._failing_requests.remove(key)
+            _LOGGER.info("Fetching %s from Pod Point recovered", what)
         return (True, result)
 
     def __group_pods_by_unit_id(
@@ -697,7 +724,7 @@ Updated Charges: %s\nCombined Charges: %s",
         self, hass: HomeAssistant, firmware: Firmware, pod: Pod
     ) -> None:
         # The account may have been deleted since, along with its notices
-        if self._shutdown_requested:
+        if self._shutdown_requested or not pod.ppid:
             return
 
         if firmware.update_available:
@@ -776,10 +803,7 @@ Updated Charges: %s\nCombined Charges: %s",
                 continue
 
             if len(pod_firmwares) <= 0:
-                _LOGGER.warning(
-                    "Unable to retrive firmware information for Pod %s",
-                    pod.ppid,
-                )
+                _LOGGER.warning("Unable to retrieve firmware information for pod")
             else:
                 for firmware in pod_firmwares:
                     self.__process_repair_notification(
@@ -793,7 +817,11 @@ Updated Charges: %s\nCombined Charges: %s",
         return new_pods_by_id
 
     async def __async_update_pod_connection_status(
-        self, new_pods_by_id: Dict[int | None, Pod], slow_poll: bool, quick: bool
+        self,
+        new_pods_by_id: Dict[int | None, Pod],
+        slow_poll: bool,
+        quick: bool,
+        after_command: bool,
     ) -> Dict[int | None, Pod]:
         _LOGGER.debug("=== POD CONNECTION STATUS UPDATE ===")
 
@@ -827,18 +855,19 @@ Updated Charges: %s\nCombined Charges: %s",
                     pod.charging_state = pod.charging_state.lower().replace("_", "-")
 
             if slow_poll or pod.id not in self._not_pod_home:
-                await self.__async_update_smart_charging(pod, previous)
+                await self.__async_update_smart_charging(pod, previous, after_command)
+
+            # Pod Home status changed since setup, so entities need to be recreated
+            if (
+                previous is not None
+                and previous.is_pod_home != pod.is_pod_home
+                and self.config_entry is not None
+            ):
+                self.hass.config_entries.async_schedule_reload(
+                    self.config_entry.entry_id
+                )
 
             if pod.is_pod_home:
-                # Moved to Pod Home since setup, so it needs different entities
-                if (
-                    previous is not None
-                    and not previous.is_pod_home
-                    and self.config_entry is not None
-                ):
-                    self.hass.config_entries.async_schedule_reload(
-                        self.config_entry.entry_id
-                    )
 
                 fetched, override = await self.__async_optional(
                     "charge override",
@@ -870,7 +899,7 @@ Updated Charges: %s\nCombined Charges: %s",
         return new_pods_by_id
 
     async def __async_update_smart_charging(
-        self, pod: Pod, previous: Pod | None
+        self, pod: Pod, previous: Pod | None, after_command: bool
     ) -> None:
         request = self.api.async_get_smart_charging_status(pod=pod)
         # Which entities a pod gets depends on this, so without an earlier value a
@@ -890,9 +919,12 @@ Updated Charges: %s\nCombined Charges: %s",
             self._not_pod_home.discard(pod.id)
             self._not_pod_home_replies.pop(pod.id, None)
         else:
-            # One such reply can be a mistake, so wait for a second
-            replies = self._not_pod_home_replies.get(pod.id, 0) + 1
-            self._not_pod_home_replies[pod.id] = replies
+            # One such reply can be a mistake, so wait for a second. Checks after commands
+            # are only seconds apart, so the same mistake could be behind several of them
+            replies = self._not_pod_home_replies.get(pod.id, 0)
+            if not after_command:
+                replies += 1
+                self._not_pod_home_replies[pod.id] = replies
             if replies < 2:
                 status = previous.smart_charging_status if previous else None
             elif pod.id not in self._pod_home_ids:

@@ -1,9 +1,8 @@
 """Schedule and charging availability helpers for Pod Point."""
 
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone, tzinfo
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from homeassistant.util import dt as dt_util
 from podpointclient.pod import Pod
@@ -64,18 +63,23 @@ def _parse_time(value: str | None) -> time | None:
         return None
 
 
-def _pod_tz(pod: Pod) -> ZoneInfo | timezone:
-    """Return the pod's configured timezone, falling back to UTC.
+def _pod_tz(pod: Pod) -> tzinfo:
+    """Return the time zone of the pod's schedules.
+
+    Pods in the UK report "UTC", though their schedules keep to local time in summer. So
+    that is no more than a default, and Home Assistant's own time zone is used instead.
 
     The coordinator has already loaded it, so this does not read it from disk.
     """
-    if pod.timezone:
+    if pod.timezone and pod.timezone != "UTC":
         try:
-            return dt_util.get_time_zone(pod.timezone) or timezone.utc
+            zone = dt_util.get_time_zone(pod.timezone)
         # Before Home Assistant 2026.12, malformed names raise
         except (ValueError, OSError):
-            pass
-    return timezone.utc
+            zone = None
+        if zone is not None:
+            return zone
+    return dt_util.get_default_time_zone()
 
 
 async def async_load_time_zone(pod: Pod) -> None:
@@ -103,6 +107,27 @@ def _day(value: Any) -> int | None:
     return day if 1 <= day <= 7 else None
 
 
+def _open_days(pod: Pod) -> set[int]:
+    """The days on which charging is allowed at any time.
+
+    Pod Point's app guide: "If a day has no charging schedule set or it has been
+    deactivated, the vehicle will charge whenever it's plugged in on that day." The Pod
+    Home guide does not say so, so its chargers are left to their active schedules.
+    """
+    if pod.is_pod_home or pod.manual_schedules:
+        return set()
+    days = [_day(sched.start_day) for sched in pod.charge_schedules]
+    # With a day which cannot be read, there is no telling which are missing
+    if not days or None in days:
+        return set()
+    closed = {
+        day
+        for day, sched in zip(days, pod.charge_schedules)
+        if sched.is_active is not False
+    }
+    return {day for day in DAY_NAMES if day not in closed}
+
+
 def _day_name(value: Any) -> str:
     day = _day(value)
     return DAY_NAMES[day] if day is not None else str(value)
@@ -118,19 +143,26 @@ def _format_hhmm(value: str | None) -> str:
 def _is_blocking(sched: Schedule) -> bool:
     """Is this a window which only exists to block charging?"""
     start, end = _parse_time(sched.start_time), _parse_time(sched.end_time)
-    if start is None or end is None or sched.start_day != sched.end_day:
+    start_day = _day(sched.start_day)
+    if start is None or end is None or start_day is None:
         return False
+    days = ((_day(sched.end_day) or start_day) - start_day) % 7
     length = datetime.combine(date.min, end) - datetime.combine(date.min, start)
+    length += timedelta(days=days)
+    if length < timedelta(0):
+        length += timedelta(days=1)
     return timedelta(0) < length <= BLOCKING_WINDOW
 
 
-def _summarize_schedules(schedules: list[Schedule]) -> tuple[list[dict[str, Any]], str]:
+def _summarize_schedules(
+    schedules: list[Schedule], open_days: set[int]
+) -> tuple[list[dict[str, Any]], str]:
     """Format schedules into attribute dicts and a concise summary string."""
     entries: list[dict[str, Any]] = []
     active_entries: list[Schedule] = []
 
     for sched in schedules:
-        is_active = bool(sched.is_active)
+        is_active = sched.is_active
         entries.append(
             {
                 "day": _day_name(sched.start_day),
@@ -144,10 +176,17 @@ def _summarize_schedules(schedules: list[Schedule]) -> tuple[list[dict[str, Any]
             active_entries.append(sched)
 
     if not active_entries:
-        return entries, "Off"
+        known = all(sched.is_active is False for sched in schedules)
+        return entries, "Off" if known else "Unknown"
 
-    if all(_is_blocking(sched) for sched in active_entries):
-        return entries, "Blocked"
+    active_entries = [sched for sched in active_entries if not _is_blocking(sched)]
+    if not active_entries:
+        if not open_days:
+            return entries, "Blocked"
+        blocked = ", ".join(
+            name for day, name in DAY_SHORT.items() if day not in open_days
+        )
+        return entries, f"Blocked {blocked}"
 
     time_pairs = {
         (_format_hhmm(s.start_time), _format_hhmm(s.end_time)) for s in active_entries
@@ -165,10 +204,35 @@ def _summarize_schedules(schedules: list[Schedule]) -> tuple[list[dict[str, Any]
     return entries, f"{len(active_entries)} active windows"
 
 
+def _to_utc_clamped(day: date, clock: time, tz: tzinfo) -> datetime:
+    """Convert a local wall time to UTC, clamping spring-forward gaps to the transition."""
+    dt = datetime.combine(day, clock, tzinfo=tz)
+    utc = dt.astimezone(timezone.utc)
+    roundtrip = utc.astimezone(tz)
+    if roundtrip.replace(tzinfo=None) == dt.replace(tzinfo=None):
+        return utc
+
+    # Nonexistent wall time during a spring-forward gap: find the transition instant
+    target_offset = roundtrip.utcoffset()
+    lo = int(dt.replace(fold=1).timestamp())
+    hi = int(utc.timestamp())
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if (
+            datetime.fromtimestamp(mid, tz=timezone.utc).astimezone(tz).utcoffset()
+            == target_offset
+        ):
+            hi = mid
+        else:
+            lo = mid + 1
+    return datetime.fromtimestamp(hi, tz=timezone.utc)
+
+
 def _expand_windows(
     schedules: list[Schedule],
     now_local: datetime,
-    tz: ZoneInfo | timezone,
+    tz: tzinfo,
+    open_days: set[int],
 ) -> list[tuple[datetime, datetime]]:
     """Expand active weekly schedules into (start, end) windows around now, in UTC.
 
@@ -179,6 +243,15 @@ def _expand_windows(
     windows: list[tuple[datetime, datetime]] = []
 
     for week_offset in (-1, 0, 1):
+        for day in open_days:
+            date_ = monday + timedelta(weeks=week_offset, days=day - 1)
+            windows.append(
+                (
+                    _to_utc_clamped(date_, time.min, tz),
+                    _to_utc_clamped(date_ + timedelta(days=1), time.min, tz),
+                )
+            )
+
         for sched in schedules:
             start_day = _day(sched.start_day)
             start_t = _parse_time(sched.start_time)
@@ -197,12 +270,11 @@ def _expand_windows(
             if end_date == start_date and end_t < start_t:
                 end_date += timedelta(days=1)
 
-            start = datetime.combine(start_date, start_t, tzinfo=tz)
-            end = datetime.combine(end_date, end_t, tzinfo=tz)
-            start_utc = start.astimezone(timezone.utc)
-            end_utc = end.astimezone(timezone.utc)
-            # Skipped entirely by the clocks going forward
-            if end_utc <= start_utc:
+            start_utc = _to_utc_clamped(start_date, start_t, tz)
+            end_utc = _to_utc_clamped(end_date, end_t, tz)
+            # Only there to block charging, or skipped by the clocks going forward. Left
+            # out before windows are joined, so that it does not make another one longer
+            if end_utc - start_utc <= BLOCKING_WINDOW:
                 continue
 
             windows.append((start_utc, end_utc))
@@ -227,7 +299,8 @@ def compute_charging_availability(
     now_local = now_utc.astimezone(tz)
 
     raw_schedules = _active_schedules_for_pod(pod)
-    schedule_entries, schedule_summary = _summarize_schedules(raw_schedules)
+    open_days = _open_days(pod)
+    schedule_entries, schedule_summary = _summarize_schedules(raw_schedules, open_days)
 
     override = pod.charge_override
     # 1. Timed Boost / Charge Override active
@@ -236,7 +309,8 @@ def compute_charging_availability(
         and override.ends_at is not None
         and override.ends_at > now_utc
     ):
-        end_label = override.ends_at.astimezone(tz).strftime("%H:%M")
+        # In the zone the user sees every other time in
+        end_label = dt_util.as_local(override.ends_at).strftime("%H:%M")
         return ChargingAvailability(
             available=True,
             available_from=override.requested_at,
@@ -291,30 +365,21 @@ def compute_charging_availability(
         )
 
     # 4. Schedule-driven (Basic / Legacy)
-    windows = _expand_windows(raw_schedules, now_local, tz)
-    if not windows:
-        if all(sched.is_active is False for sched in raw_schedules):
-            return ChargingAvailability(
-                available=True,
-                available_from=None,
-                available_to=None,
-                source="unscheduled",
-                reason="No active charging schedule",
-                schedules=schedule_entries,
-                schedule_summary=schedule_summary,
-            )
+    if all(sched.is_active is False for sched in raw_schedules):
         return ChargingAvailability(
-            available=False,
+            available=True,
             available_from=None,
             available_to=None,
-            source="schedule",
-            reason="Outside active charging schedule",
+            source="unscheduled",
+            reason="No active charging schedule",
             schedules=schedule_entries,
             schedule_summary=schedule_summary,
         )
 
-    # Joined up all week, so any end would only be that of the weeks we looked at
-    if any(end - start >= timedelta(days=7) for start, end in windows):
+    windows = _expand_windows(raw_schedules, now_local, tz, open_days)
+    # Joined up all week, so any end would only be that of the weeks we looked at. A
+    # window of a week can also have a gap either side of it when the clocks go back
+    if len(windows) == 1 and windows[0][1] - windows[0][0] >= timedelta(days=7):
         return ChargingAvailability(
             available=True,
             available_from=None,
@@ -325,12 +390,21 @@ def compute_charging_availability(
             schedule_summary=schedule_summary,
         )
 
-    windows = [each for each in windows if each[1] - each[0] > BLOCKING_WINDOW]
     for start, end in windows:
         if start <= now_utc < end:
+            start_local, end_local = start.astimezone(tz), end.astimezone(tz)
+            days = ("", "")
+            nights = (end_local.date() - start_local.date()).days
+            if nights > 1 or (nights == 1 and end_local.time() >= start_local.time()):
+                days = (
+                    f"{DAY_SHORT[start_local.isoweekday()]} ",
+                    f"{DAY_SHORT[end_local.isoweekday()]} ",
+                )
             reason = (
                 f"Inside active schedule window "
-                f"({start.astimezone(tz):%H:%M}–{end.astimezone(tz):%H:%M})"
+                f"({days[0]}{start_local:%H:%M}–{days[1]}{end_local:%H:%M})"
+                if now_local.isoweekday() not in open_days
+                else "No schedule is active today, so charging is allowed at any time"
             )
         elif start > now_utc:
             start_local = start.astimezone(tz)
@@ -357,9 +431,9 @@ def compute_charging_availability(
         available_to=None,
         source="schedule",
         reason=(
-            "Outside active charging schedule"
-            if windows
-            else "Charging is blocked by the schedule"
+            "Charging is blocked by the schedule"
+            if schedule_summary.startswith("Blocked")
+            else "Outside active charging schedule"
         ),
         schedules=schedule_entries,
         schedule_summary=schedule_summary,
@@ -367,13 +441,20 @@ def compute_charging_availability(
 
 
 def next_availability_change(pod: Pod, now: datetime) -> datetime | None:
-    """When charging next becomes available or unavailable, if that is known."""
+    """When charging next becomes available or unavailable, if that is known.
+
+    Also at midnight between a day with a schedule and one without, as the reason
+    says which today is.
+    """
     info = compute_charging_availability(pod, now)
+    moments = [info.available_from, info.available_to]
+    if info.source == "schedule" and info.available and info.available_to is not None:
+        tz, open_days = _pod_tz(pod), _open_days(pod)
+        today = now.astimezone(tz).date()
+        tomorrow = today + timedelta(days=1)
+        if (today.isoweekday() in open_days) != (tomorrow.isoweekday() in open_days):
+            moments.append(_to_utc_clamped(tomorrow, time.min, tz))
     return min(
-        (
-            moment
-            for moment in (info.available_from, info.available_to)
-            if moment is not None and moment > now
-        ),
+        (moment for moment in moments if moment is not None and moment > now),
         default=None,
     )

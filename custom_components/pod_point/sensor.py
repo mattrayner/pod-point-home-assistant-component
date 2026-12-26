@@ -43,7 +43,7 @@ from .const import (
 from .coordinator import PodPointConfigEntry, PodPointDataUpdateCoordinator
 from .entity import PodPointEntity
 
-_LOGGER: logging.Logger = logging.getLogger(__package__)
+_LOGGER: logging.Logger = logging.getLogger(__name__)
 
 # Data is fetched by the coordinator, so entity updates need no limit
 PARALLEL_UPDATES = 0
@@ -181,6 +181,7 @@ class PodPointChargeTimeSensor(
     _attr_native_unit_of_measurement = UnitOfTime.SECONDS
     # As with the total energy, not TOTAL_INCREASING
     _attr_state_class = SensorStateClass.TOTAL
+    _attr_suggested_display_precision = 0
 
     @property
     def unique_id(self) -> str:
@@ -223,6 +224,7 @@ class PodPointSignalStrengthSensor(
     _attr_device_class = SensorDeviceClass.SIGNAL_STRENGTH
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_suggested_display_precision = 0
 
     def __init__(
         self,
@@ -355,6 +357,7 @@ class PodPointTotalEnergySensor(PodPointSensor):
     _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
     # Not TOTAL_INCREASING, which would count a recovery from a low value as new energy
     _attr_state_class = SensorStateClass.TOTAL
+    _attr_suggested_display_precision = 2
 
     def __init__(
         self,
@@ -365,6 +368,7 @@ class PodPointTotalEnergySensor(PodPointSensor):
         super().__init__(coordinator, config_entry=config_entry, idx=idx)
         self.previous_total = self.pod.total_kwh if self.charges_loaded else None
         self.total_kwh_diff = None if self.previous_total is None else 0.0
+        self.__update_attrs()
 
     @callback
     def _handle_coordinator_update(self) -> None:
@@ -427,6 +431,7 @@ class PodPointCurrentEnergySensor(PodPointTotalEnergySensor):
     _attr_has_entity_name = True
     _attr_translation_key = "current_energy"
     _attr_state_class = SensorStateClass.TOTAL
+    _attr_suggested_display_precision = 2
 
     @property
     def unique_id(self) -> str:
@@ -523,7 +528,8 @@ class PodPointChargeOverrideEntity(
         value = None
         override: ChargeOverride | None = self.pod.charge_override
 
-        if override is not None:
+        # Pod Point can still return a boost for a while after it has ended
+        if override is not None and override.active:
             value = override.ends_at
 
         return value
@@ -569,6 +575,7 @@ class PodPointTotalCostSensor(
     _attr_translation_key = "total_cost"
     _attr_device_class = SensorDeviceClass.MONETARY
     _attr_state_class = SensorStateClass.TOTAL
+    _attr_suggested_display_precision = 2
 
     @property
     def unique_id(self) -> str:
@@ -614,6 +621,7 @@ class PodPointLastCompleteChargeCostSensor(
     _attr_has_entity_name = True
     _attr_translation_key = "last_completed_charge_cost"
     _attr_device_class = SensorDeviceClass.MONETARY
+    _attr_suggested_display_precision = 2
 
     @property
     def unique_id(self) -> str:
@@ -658,7 +666,7 @@ class PodPointAccountBalanceEntity(
     _attr_translation_key = "account_balance"
     _attr_has_entity_name = True
     _attr_device_class = SensorDeviceClass.MONETARY
-    _attr_available = False
+    _attr_suggested_display_precision = 2
     _unrecorded_attributes = frozenset({"preferences"})
 
     def __init__(

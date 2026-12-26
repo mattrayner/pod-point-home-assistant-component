@@ -1,7 +1,7 @@
 """Test pod_point sensors."""
 
 import asyncio
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import List, Union
 from unittest.mock import Mock, call, patch
 
@@ -42,7 +42,12 @@ from custom_components.pod_point.const import (
 from custom_components.pod_point.sensor import (
     PodPointAccountBalanceEntity,
     PodPointChargeOverrideEntity,
+    PodPointChargeTimeSensor,
+    PodPointCurrentEnergySensor,
+    PodPointLastCompleteChargeCostSensor,
     PodPointSensor,
+    PodPointSignalStrengthSensor,
+    PodPointTotalCostSensor,
     PodPointTotalEnergySensor,
     async_setup_entry,
 )
@@ -107,7 +112,7 @@ async def test_status_pod_sensor(hass, bypass_get_data):
     assert "/api/pod_point/static/2c.png" == status.entity_picture
 
     status.pod.model.name = "XX-XX-XX-XX"
-    assert "/api/pod_point/static/xx.png" == status.entity_picture
+    assert status.entity_picture is None
 
     assert [
         ATTR_STATE_AVAILABLE,
@@ -495,3 +500,54 @@ async def test_total_energy_initial_diff_is_zero_when_loaded(hass, bypass_get_da
     coordinator.charges_loaded = False
     unloaded = PodPointTotalEnergySensor(coordinator, config_entry, 0)
     assert unloaded.total_kwh_diff is None
+
+
+@pytest.mark.asyncio
+async def test_energy_sensors_clean_attrs_on_init(hass, bypass_get_data):
+    """Total and current energy sensors expose clean attrs immediately after __init__."""
+    coordinator = await coordinator_with_data(hass)
+    coordinator.data[0].total_kwh = 42.5
+    coordinator.charges_loaded = True
+    config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
+
+    for cls in (PodPointTotalEnergySensor, PodPointCurrentEnergySensor):
+        sensor = cls(coordinator, config_entry, 0)
+        assert "total_kwh_difference" in sensor.extra_state_attributes
+        assert sensor.extra_state_attributes["total_kwh_difference"] == 0.0
+        for raw_key in ("charge_schedules", "firmware", "statuses"):
+            assert raw_key not in sensor.extra_state_attributes
+
+
+@pytest.mark.asyncio
+async def test_sensor_suggested_display_precision(hass, bypass_get_data):
+    """Numeric sensors declare expected suggested_display_precision."""
+    _, sensors = await setup_sensors(hass)
+    expected = {
+        PodPointTotalEnergySensor: 2,
+        PodPointCurrentEnergySensor: 2,
+        PodPointTotalCostSensor: 2,
+        PodPointLastCompleteChargeCostSensor: 2,
+        PodPointAccountBalanceEntity: 2,
+        PodPointSignalStrengthSensor: 0,
+        PodPointChargeTimeSensor: 0,
+    }
+    by_type = {type(sensor): sensor for sensor in sensors}
+    for cls, precision in expected.items():
+        assert by_type[cls].suggested_display_precision == precision
+
+
+async def test_boost_which_has_ended_has_no_end_time(hass, bypass_get_data, freezer):
+    """Pod Point can still return a boost after its end"""
+    freezer.move_to("2026-07-06 12:30:00+00:00")
+    _, sensors = await setup_sensors(hass)
+    override = next(s for s in sensors if isinstance(s, PodPointChargeOverrideEntity))
+    override.pod.charge_override = ChargeOverride(
+        data={
+            "requested_at": "2026-07-06T12:00:00Z",
+            "ends_at": "2026-07-06T13:00:00Z",
+        }
+    )
+    assert override.native_value == datetime(2026, 7, 6, 13, tzinfo=timezone.utc)
+
+    freezer.move_to("2026-07-06 13:01:00+00:00")
+    assert override.native_value is None

@@ -4,8 +4,11 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, Mock, patch
 
+from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.event import async_call_later
+from homeassistant.util import dt as dt_util
 from podpointclient.errors import (
     APIError,
     ApiConnectionError,
@@ -13,6 +16,7 @@ from podpointclient.errors import (
     ApiTimeoutError,
     AuthError,
     ChargeOverrideValidationError,
+    SignInError,
 )
 from podpointclient.factories import PodFactory
 import pytest
@@ -26,6 +30,7 @@ from custom_components.pod_point.const import (
 from custom_components.pod_point.switch import PodPointChargeModeSwitch
 
 from .fixtures import POD_COMPLETE_FIXTURE
+from .ha import async_fire_time_changed
 from .test_quality import CLIENT, set_up
 
 
@@ -43,6 +48,8 @@ async def charge_now(hass):
     [
         (ApiTimeoutError("x"), 1),
         (ApiConnectionError("x"), 1),
+        # An earlier request of the same command may have been
+        (SignInError(404), 1),
         (ApiServerError(502, "x"), 1),
         (APIError("x", status=200), 1),
         (APIError("x", status=400), 0),
@@ -349,7 +356,27 @@ async def test_account_deleted_during_a_check(hass, bypass_get_data, caplog):
     assert not ir.async_get(hass).issues
 
 
-@pytest.mark.parametrize("hours", [1.5, 0.5, "1.5", "soon", None, True, False])
+@pytest.mark.parametrize(
+    "hours",
+    [
+        1.5,
+        0.5,
+        "1.5",
+        "24.00000000000000001",
+        10**400,
+        float("inf"),
+        float("-inf"),
+        float("nan"),
+        "inf",
+        "nan",
+        "1e10000",
+        "1e999999999",
+        "soon",
+        None,
+        True,
+        False,
+    ],
+)
 async def test_charge_now_refuses_what_is_not_a_whole_number(
     hass, bypass_get_data, hours
 ):
@@ -396,3 +423,133 @@ async def test_auth_error_on_command_respects_shutdown(hass, bypass_get_data):
         with pytest.raises(HomeAssistantError):
             await coordinator.async_send_command(fail())
         reauth.assert_not_called()
+
+
+async def test_manual_refresh_behind_command_check_does_not_downgrade(
+    hass, bypass_get_data
+):
+    """A manual refresh waiting behind a command check still performs a full poll."""
+    with patch(
+        f"{CLIENT}.async_get_smart_charging_status", return_value="INACTIVE"
+    ), patch(
+        f"{CLIENT}.async_get_all_pods",
+        side_effect=lambda *args, **kwargs: PodFactory().build_pods(
+            {"pods": [POD_COMPLETE_FIXTURE]}
+        ),
+    ):
+        coordinator = (await set_up(hass)).runtime_data
+        api = coordinator.api
+        started, release = asyncio.Event(), asyncio.Event()
+        original_get_pods = api.async_get_all_pods
+        call_count = 0
+
+        async def gated_pods(*args, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            if call_count == 1:
+                started.set()
+                await release.wait()
+            return await original_get_pods(*args, **kwargs)
+
+        with patch.object(api, "async_get_all_pods", new=gated_pods), patch.object(
+            api,
+            "async_get_connectivity_status",
+            wraps=api.async_get_connectivity_status,
+        ) as connectivity, patch.object(
+            api, "async_get_charges", wraps=api.async_get_charges
+        ) as charges:
+            cmd_task = hass.async_create_task(
+                coordinator.async_command_sent(coordinator.data[0])
+            )
+            await started.wait()
+            manual_task = hass.async_create_task(coordinator.async_refresh())
+            await asyncio.sleep(0)
+            release.set()
+            await asyncio.gather(cmd_task, manual_task)
+
+        # Command check was quick (0 connectivity/charges), manual refresh was full (1 each)
+        assert connectivity.call_count == 1
+        assert charges.call_count == 1
+
+
+async def test_only_the_check_itself_is_light(hass, bypass_get_data, freezer):
+    """Tasks and timers started by a check do not inherit command-check status."""
+    coordinator = (await set_up(hass)).runtime_data
+    light = []
+    update = coordinator._async_update_data
+
+    async def spy():
+        task = asyncio.current_task()
+        light.append(task is not None and task in coordinator._command_check_tasks)
+        return await update()
+
+    @callback
+    def automation():
+        if len(light) == 1:
+            hass.async_create_task(coordinator.async_refresh())
+
+    coordinator.async_add_listener(automation)
+    with patch.object(coordinator, "_async_update_data", new=spy):
+        await coordinator.async_command_sent(coordinator.data[0])
+        await hass.async_block_till_done()
+        assert light == [True, False]
+
+        await coordinator.async_command_sent(coordinator.data[0])
+        freezer.tick(timedelta(seconds=302))
+        async_fire_time_changed(hass, dt_util.utcnow())
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert light == [True, False, True, False]
+
+
+async def test_listener_and_timer_during_command_check_stay_full_polls(
+    hass, bypass_get_data, freezer
+):
+    """A refresh triggered by a listener or timer scheduled during a check is a full poll."""
+    with patch(
+        f"{CLIENT}.async_get_smart_charging_status", return_value="INACTIVE"
+    ), patch(
+        f"{CLIENT}.async_get_all_pods",
+        side_effect=lambda *args, **kwargs: PodFactory().build_pods(
+            {"pods": [POD_COMPLETE_FIXTURE]}
+        ),
+    ):
+        coordinator = (await set_up(hass)).runtime_data
+        api = coordinator.api
+        scheduled = False
+
+        @callback
+        def timer_refresh(_now):
+            hass.async_create_task(coordinator.async_refresh())
+
+        @callback
+        def on_check():
+            nonlocal scheduled
+            if not scheduled:
+                scheduled = True
+                hass.async_create_task(coordinator.async_refresh())
+                async_call_later(hass, 1, timer_refresh)
+
+        coordinator.async_add_listener(on_check)
+        with patch.object(
+            api, "async_get_all_pods", wraps=api.async_get_all_pods
+        ) as pods, patch.object(
+            api,
+            "async_get_connectivity_status",
+            wraps=api.async_get_connectivity_status,
+        ) as connectivity, patch.object(
+            api, "async_get_charges", wraps=api.async_get_charges
+        ) as charges:
+            await coordinator.async_command_sent(coordinator.data[0])
+            await hass.async_block_till_done()
+            # Command check was light; listener refresh was full
+            assert pods.call_count == 2
+            assert connectivity.call_count == 1
+            assert charges.call_count == 1
+
+            freezer.tick(timedelta(seconds=1))
+            async_fire_time_changed(hass, dt_util.utcnow())
+            await hass.async_block_till_done(wait_background_tasks=True)
+            # Timer refresh within update_interval/2 was also full
+            assert pods.call_count == 3
+            assert connectivity.call_count == 2
+            assert charges.call_count == 2

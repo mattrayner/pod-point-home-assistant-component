@@ -9,12 +9,14 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.util import dt as dt_util
 from podpointclient.charge_override import ChargeOverride
 from podpointclient.errors import ApiConnectionError
+from podpointclient.factories import PodFactory
 from podpointclient.schedule import Schedule, ScheduleStatus
 import pytest
 from .ha import async_fire_time_changed
 
 from custom_components.pod_point.diagnostics import async_get_config_entry_diagnostics
 
+from .fixtures import POD_COMPLETE_FIXTURE
 from .test_quality import set_up
 
 CLIENT = "podpointclient.client.PodPointClient"
@@ -66,6 +68,7 @@ async def choose(hass, option):
 
 
 async def test_scheduled_entities_agree(hass, pod_home):
+    await hass.config.async_set_time_zone("UTC")
     entry = await set_up(hass)
     entry.runtime_data.data[0].statuses[0].key_name = "available"
     entry.runtime_data.async_update_listeners()
@@ -96,6 +99,7 @@ async def test_always_on_entities_agree(hass, pod_home):
 
 async def test_availability_changes_with_the_schedule(hass, pod_home, freezer):
     """Entities change on time, rather than at the next refresh."""
+    await hass.config.async_set_time_zone("UTC")
     entry = await set_up(hass)
     coordinator = entry.runtime_data
 
@@ -218,3 +222,54 @@ async def test_setup_waits_for_the_schedule_and_override(hass, pod_home, request
 
     assert await hass.config_entries.async_reload(entry.entry_id)
     assert hass.states.get(AVAILABLE).state == "off"
+
+
+async def test_leaving_pod_home_reloads(hass, pod_home):
+    """Transitioning from Pod Home to non-Pod Home after two None replies reloads."""
+    with patch(
+        f"{CLIENT}.async_get_all_pods",
+        side_effect=lambda *args, **kwargs: PodFactory().build_pods(
+            {"pods": [POD_COMPLETE_FIXTURE]}
+        ),
+    ):
+        entry = await set_up(hass)
+        assert hass.states.get(SELECT) is not None
+        assert hass.states.get("switch.psl_123456_charging_allowed") is None
+
+        pod_home[0].return_value = None
+        # First None reply is treated as a possible glitch; no reload yet
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        assert hass.states.get("switch.psl_123456_charging_allowed") is None
+
+        # Second None reply confirms Pod Home is gone and schedules a reload
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        assert hass.states.get(SELECT).state == STATE_UNAVAILABLE
+        assert hass.states.get("switch.psl_123456_charging_allowed") is not None
+
+
+@pytest.mark.parametrize("charges_loaded", [True, False])
+async def test_commands_do_not_confirm_leaving_pod_home(hass, pod_home, charges_loaded):
+    """Their checks are only seconds apart, so can all get the same mistaken reply"""
+    with patch(
+        f"{CLIENT}.async_get_all_pods",
+        side_effect=lambda *args, **kwargs: PodFactory().build_pods(
+            {"pods": [POD_COMPLETE_FIXTURE]}
+        ),
+    ):
+        coordinator = (await set_up(hass)).runtime_data
+        pod_home[0].return_value = None
+        await coordinator.async_refresh()
+        for _ in range(3):
+            # Without charges, as on a new account, the check is not a light one
+            coordinator.charges_loaded = charges_loaded
+            await coordinator.async_command_sent(coordinator.data[0])
+        await hass.async_block_till_done()
+
+        assert hass.states.get(SELECT).state != STATE_UNAVAILABLE
+        assert hass.states.get("switch.psl_123456_charging_allowed") is None
+
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+        assert hass.states.get("switch.psl_123456_charging_allowed") is not None

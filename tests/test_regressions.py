@@ -546,6 +546,7 @@ async def test_null_charge_values_count_as_zero(hass, bypass_get_data):
 
 
 async def test_schedule_without_end_day(hass, bypass_get_data, freezer):
+    await hass.config.async_set_time_zone("UTC")
     freezer.move_to("2026-12-23 12:00:00+00:00")
     coordinator = await subject_with_data(hass)
     entity = PodPointEntity(coordinator, Mock(), 0)

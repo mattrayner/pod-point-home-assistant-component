@@ -37,14 +37,14 @@ Platform | Description
 `sensor` (Current session energy) | Show the KWh for the current charge session (or 0).
 `sensor` (*Total Cost) | Show the total cost of all ***completed* charges.
 `sensor` (Last ***Completed* Charge Cost) | Show the total cost of the last ***completed* charge.
-`sensor` (Total charging time) | Show a combined 'charge time' value from all charges for a given pod.
+`sensor` (Total charging time) | How long the pod has spent charging, over all charges. Time spent plugged in without charging is not counted, nor are a few old charges for which Pod Point have no charging time.
 `sensor` (Balance) | Shows the balance on your Pod Point account.
 `sensor` (Charge Mode) | Shows the charge mode your pod is currently in/
 `sensor` (***Boost end time) | Shows the end time for any configured 'charge now' override.
-`sensor` (Charge schedule) | Summary of the pod's charging schedule, such as `Daily 00:30–04:30`, or `Blocked` if it only blocks charging, with each day in the `schedules` attribute.
+`sensor` (Charge schedule) | Summary of the pod's charging schedule, such as `Daily 00:30–04:30`, or `Blocked` if it only blocks charging (`Blocked Mon, Tue` if only on those days), with each day in the `schedules` attribute.
 `sensor` (Charging available from) | When the current or next charging window starts.
 `sensor` (Charging available to) | When the current or next charging window ends. During a boost, when the boost ends, even if your schedule then carries on.
-`binary_sensor` (Charging available) | Whether the pod will charge now, with a `reason`. Unknown when smart charging is on and has not yet decided.
+`binary_sensor` (Charging available) | Whether the pod will charge now, with a `reason`. Unknown when smart charging is on and has not yet decided. The `charger_` attributes are what the charger itself reports.
 `sensor` (Signal Strength) | Shows WiFi signal strength of a given pod.
 `sensor` (Last message received) | When was a message last received from a given pod.
 `binary_sensor` (Cloud connection status) | Status of pods connection to the cloud.
@@ -154,14 +154,17 @@ Chargers managed by Pod Home are controlled differently:
 * **Smart charging** off: the **Basic charging mode** applies. `Scheduled` follows the schedule set in the Pod Point app, and `Always on` ignores it without changing it. It cannot be changed while smart charging is on.
 * There is no **Charging allowed** switch, as the basic charging mode replaces it.
 
-The charging available sensors update as each window starts and ends, using the pod's time zone.
+The charging available sensors update as each window starts and ends, using the pod's time zone. Pods which report `UTC`, as those in the UK do, use Home Assistant's time zone, as their schedules keep to local time in summer.
+
+Except on Pod Home chargers, a day whose schedule is switched off, or which has none, allows charging at any time that day, as in the Pod Point app.
 
 ## Charging allowed switch
 
 Turning the switch off enables a charging schedule on your pod, and turning it on disables that schedule. A schedule is the window during which charging **is** allowed.
 
-If your pod has one schedule for each of the seven days, each day keeps its own start and end times (including overnight windows such as 23:00 to 07:00). Otherwise the times of the first schedule are applied to all seven days. This means:
+If your pod has one schedule for each of the seven days, and each has start and end times, each day keeps its own start and end times (including overnight windows such as 23:00 to 07:00). Otherwise the times of the first schedule are applied to all seven days. This means:
 
+* Turning the switch off also switches on the schedule of any day which was off, so that day no longer allows charging outside its schedule window. Turning it back on switches every day off.
 * Turning the switch off only blocks charging **outside** the scheduled window. During the window charging is still allowed, and the switch will show as on again.
 * If your pod has no schedule times, a window of 00:00:00 to 00:00:01 is used, which blocks charging for all but one second a day.
 * Without a schedule for every day, different times on different days are replaced by those of the first schedule.
@@ -317,7 +320,7 @@ Option | Default | Description
 ---|---|---
 Cable status / sensors / charging switches / firmware sensor | On | Turn each group of entities on or off.
 Basic charging mode selector | On | Turn the **Basic charging mode** selector, for Pod Home chargers, on or off.
-Enable verbose HTTP logging | Off | Writes Pod Point responses to the debug log. **These include personal details such as your name, address and location**, so remove them before sharing a log.
+Enable verbose HTTP logging | Off | Writes Pod Point responses to the debug log. Personal details, tokens and credentials are redacted, though you should still review verbose logs before sharing them. Home Assistant's own messages about the integration include its title, which is your email address unless you have renamed it.
 
 ## Entity names
 
@@ -347,6 +350,7 @@ The **Charging allowed** switch is replaced by the **Basic charging mode** selec
 Some entities have clearer names | Everyone | Existing installs keep their entity IDs. New installs get [different ones](#entity-names)
 Values which Pod Point have not given are unknown instead of 0: signal strength, last completed charge cost and balance. A negative balance is shown as it is | Everyone | A 0 looked like a real value
 `Total energy`, `Current session energy`, `Total cost` and `Total charging time` are unknown until the charge history has been loaded | Everyone | A partial total would be recorded as a real one
+`Total charging time` is much higher | Everyone | It counted the minutes the car was plugged in as if they were seconds of charging. Its long term statistics will jump once
 Signal strength is in dBm instead of dB, and has long-term statistics | Anyone who enabled the sensor | dBm is the unit of the value Pod Point give
 `Total cost` has long-term statistics | Everyone | So that its history is kept
 The `.jpg` pod images are removed | Cards which use them | The `.png` images replace them
@@ -441,6 +445,7 @@ automation:
     triggers:
       - trigger: state
         entity_id: sensor.psl_xxxxxx_status
+        from: charging
         to: suspended-ev
     actions:
       - action: notify.notify
