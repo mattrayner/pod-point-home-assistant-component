@@ -398,7 +398,7 @@ If your energy dashboard uses `Current session energy`, you can keep it. `Total 
 
 ### If your charger becomes unavailable
 
-Pod Point temporarily block accounts which send too many requests, usually with a `403` error. This happened several times in testing, while two copies of Home Assistant were using the same account and one was being restarted often. Before 4.0.0, one blocked update made every entity unavailable until the next one which succeeded. Now the last values are kept, and entities only become unavailable if the block lasts more than 15 minutes, or if Pod Point ask us to wait longer than that.
+Pod Point temporarily block accounts which send too many requests, usually with a `403` error. This happened several times in testing, while two copies of Home Assistant were using the same account and one was being restarted often. Before 4.0.0, one blocked update made every entity unavailable until the next one which succeeded. Now the last values are kept, and entities only become unavailable if the block lasts more than 15 minutes. If Pod Point say how long to wait, no requests are sent until then, and the values are kept for all of that time (up to a day), even if it is longer than 15 minutes. Entities then become unavailable if the next request is still refused.
 
 Other errors, such as Pod Point being offline, still make entities unavailable straight away. The integration retries every 5 minutes. To retry sooner, go to **Developer tools** > **Actions** and refresh one of your charger's entities:
 
@@ -429,7 +429,7 @@ Pod Point home chargers which appear in your Pod Point account, including Solo (
 
 This is a cloud integration: it polls the Pod Point servers (every 5 minutes) for your pods, connection status and recent charges. Your account, including the balance, and firmware information are checked every fifth update. Changes made by actions can take up to 10 minutes to be acknowledged by the pod.
 
-Pod Point temporarily block accounts which send many requests within a minute. The last values are kept for up to 15 minutes while this lasts, but commands fail. Avoid automations which send commands every few seconds, and using the same account in more than one Home Assistant.
+Pod Point temporarily block accounts which send many requests within a minute. The last values are kept for 15 minutes, or for as long as Pod Point ask us to wait, but commands can fail. Avoid automations which send commands every few seconds, and using the same account in more than one Home Assistant.
 
 The Signal Strength and Last Message Received sensors are disabled by default on new installations. Enable them from the device page.
 
@@ -485,7 +485,7 @@ automation:
 Symptom | What to do
 ---|---
 Sign in fails with a two-factor authentication message | See the notice at the top of this page.
-Entities are unavailable | Pod Point could not be reached, blocked requests for more than 15 minutes, or left the pod out of its latest response. The integration retries every 5 minutes, or you can [refresh it yourself](#if-your-charger-becomes-unavailable). Check the Pod Point app and your logs.
+Entities are unavailable | Pod Point could not be reached, kept blocking requests for more than 15 minutes, or left the pod out of its latest response. The integration retries every 5 minutes, or you can [refresh it yourself](#if-your-charger-becomes-unavailable). Check the Pod Point app and your logs.
 Cable connected is unavailable | The pod reports that it is not online. Check its Wi-Fi connection.
 A pod shows "Pending" | The pod has not yet acknowledged a change. Wait up to 10 minutes and check its Wi-Fi connection.
 Sign in says there are no pods on the account | The email address and password work, but the account has no charger. Sign in with the account your home charger is on.

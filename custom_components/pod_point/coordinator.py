@@ -49,6 +49,8 @@ ISSUES_HAVE_CONFIG_ENTRY = (MAJOR_VERSION, MINOR_VERSION) >= (2026, 11)
 
 # How long the last values are kept while Pod Point refuse requests
 BLOCK_LIMIT = timedelta(minutes=15)
+# The longest wait asked for by Pod Point which is followed, in case it is nonsense
+MAX_BLOCK_WAIT = timedelta(days=1)
 
 
 def failure_reason(exception: Exception) -> str:
@@ -404,7 +406,9 @@ Updated Charges: %s\nCombined Charges: %s",
     def __keep_data_while_blocked(self, exception: Exception) -> bool:
         """Should the last values be kept, as Pod Point are only limiting requests?
 
-        Not for longer than the limit, nor if there are no current values to keep.
+        Not once they have refused for longer than the limit, nor if there are no current
+        values to keep. If they say when to try again, the values are kept until then,
+        however long that is, and only given up if they still refuse.
         """
         self._blocked_until = None
         if not _is_blocked(exception):
@@ -418,14 +422,14 @@ Updated Charges: %s\nCombined Charges: %s",
         if cast(List[Pod] | None, self.data) is None or not self.last_update_success:
             return False
 
-        retry_after = getattr(exception, "retry_after", None) or 0
-        # Compared as numbers, as the time asked for can be too long for a date
-        blocked_for = (now - self._blocked_since).total_seconds()
-        if blocked_for + retry_after > BLOCK_LIMIT.total_seconds():
+        if now - self._blocked_since > BLOCK_LIMIT:
             return False
 
+        retry_after = getattr(exception, "retry_after", None)
         if retry_after:
-            self._blocked_until = now + timedelta(seconds=retry_after)
+            # Limited first, as the time asked for can be too long for a date
+            wait = min(retry_after, MAX_BLOCK_WAIT.total_seconds())
+            self._blocked_until = now + timedelta(seconds=wait)
         if started:
             _LOGGER.info(
                 "Pod Point are limiting requests (%s), so the last values are kept",

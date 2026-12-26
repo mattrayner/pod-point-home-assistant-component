@@ -313,13 +313,33 @@ async def test_retry_after(hass, bypass_get_data, retry_after, expected):
     assert coordinator.last_exception.retry_after == expected
 
 
-async def test_a_block_for_longer_than_the_limit(hass, bypass_get_data):
+@pytest.mark.parametrize("retry_after,wait", [(3600.0, 60), (1e300, 24 * 60)])
+@pytest.mark.parametrize("still_blocked", [True, False])
+async def test_values_are_kept_for_as_long_as_pod_point_ask(
+    hass, bypass_get_data, retry_after, wait, still_blocked
+):
     coordinator = (await set_up(hass)).runtime_data
+    before = hass.states.get(STATUS).state
+    error = ApiServerError(429, "x", retry_after=retry_after)
 
-    with failing("async_get_all_pods", ApiServerError(429, "x", retry_after=1e300)):
+    with failing("async_get_all_pods", error) as pods:
+        for minutes in (0, 5, 16, wait - 1):
+            with later(minutes):
+                await coordinator.async_refresh()
+            assert hass.states.get(STATUS).state == before
+        assert pods.call_count == 1
+
+        if still_blocked:
+            with later(wait + 1):
+                await coordinator.async_refresh()
+            assert pods.call_count == 2
+            assert hass.states.get(STATUS).state == STATE_UNAVAILABLE
+            return
+
+    with later(wait + 1):
         await coordinator.async_refresh()
-
-    assert not coordinator.last_update_success
+    assert hass.states.get(STATUS).state == before
+    assert coordinator._blocked_since is None
 
 
 async def test_retry_after_before_the_first_success(hass, bypass_get_data):
