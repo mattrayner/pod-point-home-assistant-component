@@ -1,5 +1,6 @@
 """Tests for unknown values, long-term statistics and what the recorder stores."""
 
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -174,6 +175,7 @@ async def test_diagnostics_describe_recent_charges(hass, bypass_get_data):
         "duration": charges[0].duration,
         "has_cost": charges[0].energy_cost is not None,
         "home": None,
+        "location_timezone": "Europe/London",
         "matches_a_pod": True,
     }
 
@@ -185,16 +187,50 @@ async def test_diagnostics_none_ids_do_not_match_and_none_data_is_safe(
     coordinator = entry.runtime_data
     charge = ChargeFactory().build_charges(CHARGES_COMPLETE_FIXTURE)[0]
     charge.pod.id = None
+    charge.location = None
     coordinator.data[0].unit_id = None
     coordinator.recent_charges = [charge]
 
     result = await async_get_config_entry_diagnostics(hass, entry)
     assert result["recent_charges"][0]["matches_a_pod"] is False
+    assert result["recent_charges"][0]["home"] is None
+    assert result["recent_charges"][0]["location_timezone"] is None
 
     coordinator.data = None
     result = await async_get_config_entry_diagnostics(hass, entry)
     assert result["pods"] == []
     assert result["recent_charges"][0]["matches_a_pod"] is False
+
+
+async def test_diagnostics_pod_energy_offer_and_timezone(hass, bypass_get_data):
+    entry = await set_up(hass)
+    coordinator = entry.runtime_data
+    pod = coordinator.data[0]
+    offer = pod.connectivity_status.evses[0].energy_offer_status
+    offer.until = datetime(2026, 12, 26, 10, 30, tzinfo=timezone.utc)
+    pod.timezone = "Europe/London"
+
+    result = await async_get_config_entry_diagnostics(hass, entry)
+    assert result["pods"][0]["timezone"] == "Europe/London"
+    assert result["pods"][0]["energy_offer"] == {
+        "offering_energy": True,
+        "reason": "CHARGE_SCHEDULE",
+        "until": "2026-12-26T10:30:00+00:00",
+    }
+
+    offer.until = None
+    result = await async_get_config_entry_diagnostics(hass, entry)
+    assert result["pods"][0]["energy_offer"]["until"] is None
+
+    pod.connectivity_status.evses[0].energy_offer_status = None
+    pod.timezone = None
+    result = await async_get_config_entry_diagnostics(hass, entry)
+    assert result["pods"][0]["timezone"] is None
+    assert result["pods"][0]["energy_offer"] is None
+
+    pod.connectivity_status = None
+    result = await async_get_config_entry_diagnostics(hass, entry)
+    assert result["pods"][0]["energy_offer"] is None
 
 
 def test_dhcp_matches_on_host_name_alone():

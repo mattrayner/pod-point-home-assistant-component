@@ -1,10 +1,11 @@
 """Diagnostics support for Pod Point."""
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 from podpointclient.charge import Charge
+from podpointclient.connectivity_status import ConnectivityStatus, Evse
 from podpointclient.pod import Pod
 from podpointclient.schedule import Schedule
 
@@ -30,6 +31,7 @@ def _schedule_diagnostics(schedules: List[Schedule]) -> List[Dict[str, Any]]:
 
 def _charge_diagnostics(charge: Charge, pods: List[Pod]) -> Dict[str, Any]:
     """Describe a charge, without ids or its address, to explain missing energy."""
+    location: Optional[Charge.Location] = charge.location
     return {
         "starts_at": charge.starts_at,
         "ends_at": charge.ends_at,
@@ -37,9 +39,25 @@ def _charge_diagnostics(charge: Charge, pods: List[Pod]) -> Dict[str, Any]:
         "duration": charge.duration,
         "has_cost": charge.energy_cost is not None,
         # None and False are kept apart, as only True counts as a home charge
-        "home": charge.location.home,
+        "home": location.home if location else None,
+        "location_timezone": location.timezone if location else None,
         "matches_a_pod": charge.pod.id is not None
         and charge.pod.id in {pod.unit_id for pod in pods if pod.unit_id is not None},
+    }
+
+
+def _energy_offer_diagnostics(
+    status: Optional[ConnectivityStatus],
+) -> Optional[Dict[str, Any]]:
+    """Describe the charger's energy offer from the first EVSE, if any."""
+    evse = status.evses[0] if status and status.evses else None
+    offer: Optional[Evse.EnergyOfferStatus] = evse.energy_offer_status if evse else None
+    if offer is None:
+        return None
+    return {
+        "offering_energy": offer.is_offering_energy,
+        "reason": offer.reason,
+        "until": offer.until.isoformat() if offer.until else None,
     }
 
 
@@ -58,10 +76,12 @@ def _pod_diagnostics(pod: Pod) -> Dict[str, Any]:
         "update_available": pod.firmware.update_available if pod.firmware else None,
         "statuses": [item.key_name for item in pod.statuses],
         "connectivity_status": status.connectivity_status if status else None,
+        "energy_offer": _energy_offer_diagnostics(status),
         "charging_state": pod.charging_state,
         "charge_mode": pod.charge_mode,
         "charge_override_ends_at": override.ends_at if override else None,
         "smart_charging_status": pod.smart_charging_status,
+        "timezone": pod.timezone,
         "charge_schedules": _schedule_diagnostics(pod.charge_schedules),
         "manual_schedules": _schedule_diagnostics(pod.manual_schedules),
         "last_message_at": pod.last_message_at,
