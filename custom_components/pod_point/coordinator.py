@@ -438,17 +438,16 @@ Updated Charges: %s\nCombined Charges: %s",
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="auth_failed"
             ) from exception
-        except (ApiConnectionError, aiohttp.ClientError, TimeoutError) as exception:
-            # The change may still have been made, so check
+        except (
+            ApiConnectionError,
+            SignInError,
+            aiohttp.ClientError,
+            TimeoutError,
+        ) as exception:
+            # The change may still have been made, so check. After a SignInError, by an
+            # earlier request of the same command
             if not _is_blocked(exception):
                 await self.__async_uncancelled(self.async_request_refresh())
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="cannot_connect",
-                translation_placeholders={"reason": failure_reason(exception)},
-            ) from exception
-        except SignInError as exception:
-            # The command was not sent, so there is no change to check for
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="cannot_connect",

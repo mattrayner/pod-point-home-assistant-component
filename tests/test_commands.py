@@ -48,8 +48,8 @@ async def charge_now(hass):
     [
         (ApiTimeoutError("x"), 1),
         (ApiConnectionError("x"), 1),
-        # Nothing was sent
-        (SignInError(404), 0),
+        # An earlier request of the same command may have been
+        (SignInError(404), 1),
         (ApiServerError(502, "x"), 1),
         (APIError("x", status=200), 1),
         (APIError("x", status=400), 0),
