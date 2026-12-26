@@ -57,6 +57,7 @@ async def test_totals_are_unknown_until_charges_are_loaded(hass, bypass_get_data
     energy._handle_coordinator_update()
     assert energy.extra_attrs["total_kwh"] is None
     assert energy.extra_attrs["total_kwh_difference"] is None
+    assert energy.extra_attrs["current_kwh"] is None
 
     # The lifetime total arriving is not a difference
     coordinator.charges_loaded = True

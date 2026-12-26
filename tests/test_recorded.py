@@ -227,8 +227,12 @@ async def test_connected_car(hass, pod_point):
     """The states of a real car, in every mode the charger was put into"""
     entry = await set_up(hass)
     seen = []
-    for car in (None, "SUSPENDED_EV", "CHARGING", "SUSPENDED_EV", None):
-        pod_point.car = car
+    for pod_point.car, pod_point.car_kwh in (
+        (None, 0),
+        ("SUSPENDED_EV", 0),
+        ("CHARGING", 0.2),
+        ("SUSPENDED_EV", 0.3),
+    ):
         await entry.runtime_data.async_refresh()
         await hass.async_block_till_done()
         seen.append(
@@ -243,14 +247,12 @@ async def test_connected_car(hass, pod_point):
             )
         )
     done = ("1.0", "14400", "0.0", "6.0")
-    # Counted while it charges
-    charging = ("1.0", "14400", "0.2", "6.2")
     assert seen == [
         ("off", "available", *done),
         ("on", "suspended-ev", *done),
-        ("on", "charging", *charging),
-        ("on", "suspended-ev", *done),
-        ("off", "available", *done),
+        # Counted while it charges, and kept once the car is full
+        ("on", "charging", "1.0", "14400", "0.2", "6.2"),
+        ("on", "suspended-ev", "1.0", "14400", "0.3", "6.3"),
     ]
 
     pod_point.car = "CHARGING"

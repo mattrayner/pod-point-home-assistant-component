@@ -37,6 +37,7 @@ class RecordedPodPoint:
         # What the connector reported: SUSPENDED_EV when just plugged in, or once the car
         # is full, and CHARGING in between. The status of the pod was charging for both
         self.car = None
+        self.car_kwh = 0
 
     @property
     def mode(self):
@@ -87,10 +88,11 @@ class RecordedPodPoint:
         """The same charge throughout. Its start moved to when power began to flow, and
         it has no duration or cost while the car is connected"""
         charge = reply("charges")["body"]["charges"][0]
-        charging = self.car == "CHARGING"
-        started = datetime.now(timezone.utc) - timedelta(minutes=3 if charging else 5)
+        started = datetime.now(timezone.utc) - timedelta(
+            minutes=3 if self.car_kwh else 5
+        )
         charge.update(id=106, starts_at=started.isoformat(timespec="seconds"))
-        charge.update(ends_at=None, kwh_used=0.2 if charging else 0)
+        charge.update(ends_at=None, kwh_used=self.car_kwh)
         charge.update(duration=0, energy_cost=0)
         charge["charging_duration"] = {"raw": None, "formatted": None}
         return charge

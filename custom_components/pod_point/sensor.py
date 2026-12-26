@@ -420,7 +420,7 @@ class PodPointTotalEnergySensor(PodPointSensor):
             "suggested_area": "Outside",
             "total_kwh": new_total,
             "total_kwh_difference": self.total_kwh_diff,
-            "current_kwh": pod.current_kwh,
+            "current_kwh": pod.current_kwh if self.charges_loaded else None,
         }
 
         self.extra_attrs = attrs
