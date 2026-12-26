@@ -874,7 +874,7 @@ class PodPointVehicleSensor(PodPointEntity, SensorEntity):
     def extra_state_attributes(self) -> Dict[str, Any]:
         vehicle = self.pod.vehicle
         updated = vehicle.last_updated if vehicle else None
-        return {"last_updated": updated.isoformat() if updated else None}
+        return {"reported_at": updated.isoformat() if updated else None}
 
     @property
     def entity_picture(self) -> str | None:

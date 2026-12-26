@@ -916,7 +916,7 @@ Updated Charges: %s\nCombined Charges: %s",
                 return
 
         status = smart_charging.status if smart_charging else None
-        if smart_charging is not None and status is not None:
+        if smart_charging is not None and smart_charging.vehicles is not None:
             pod.vehicle = smart_charging.primary_vehicle
         elif previous is not None:
             pod.vehicle = previous.vehicle
@@ -938,3 +938,5 @@ Updated Charges: %s\nCombined Charges: %s",
                 self._not_pod_home.add(pod.id)
 
         pod.smart_charging_status = status
+        if status is None:
+            pod.vehicle = None

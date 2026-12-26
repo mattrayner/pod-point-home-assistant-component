@@ -185,7 +185,7 @@ async def test_moving_to_pod_home_reloads(hass, pod_home):
     # The fixture shares one pod, so keep what was known about it before
     entry.runtime_data.pods = [type("Old", (), {"id": 12234, "is_pod_home": False})()]
     entry.runtime_data.pods[0].unit_id = 123456
-    for name in ("price", "model", "unit_connectors", "firmware"):
+    for name in ("price", "model", "unit_connectors", "firmware", "vehicle"):
         setattr(
             entry.runtime_data.pods[0], name, getattr(entry.runtime_data.data[0], name)
         )

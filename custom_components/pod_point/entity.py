@@ -110,6 +110,7 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
             "last_message_received",
             "model",
             "price",
+            "reported_at",
             "schedules",
             "statuses",
             "unit_connectors",

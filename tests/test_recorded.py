@@ -211,8 +211,9 @@ async def test_vehicle_linked_later(hass, pod_point):
 
         for reply, value in (
             (SmartCharging({"status": "INACTIVE", "vehicleLinks": [link]}), "55"),
-            # Smart charging missing from one reply says nothing about the vehicle
+            # Replies without smart charging, or vehicles, say nothing about the vehicle
             (None, "55"),
+            (SmartCharging({"status": "INACTIVE"}), "55"),
             (SmartCharging({"status": "INACTIVE", "vehicleLinks": []}), "unknown"),
         ):
             smart.return_value = reply
@@ -259,3 +260,9 @@ async def test_connected_car(hass, pod_point):
         await hass.async_block_till_done()
         assert state(hass, "sensor.psl_123456_status") == "charging"
         assert state(hass, "binary_sensor.psl_123456_charging_available") == "on"
+
+
+async def test_vehicle_reading_has_its_own_time(hass, pod_point):
+    await set_up(hass)
+    battery = hass.states.get("sensor.psl_123456_vehicle_battery")
+    assert battery.attributes["reported_at"] == "2026-01-02T03:04:05+00:00"
