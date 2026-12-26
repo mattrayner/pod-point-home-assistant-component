@@ -25,7 +25,7 @@
         "error": {
             "auth": "Email/Password authentication failed.",
             "no_pods": "Your email address and password work, but there are no pods on this account. Sign in with the account which your home charger is on.",
-            "mfa_unsupported": "Pod Point have made an active decision to prevent third parties from requesting SMS verification codes, so you are unable to use this integration with 2FA enabled. We recommend disabling 2FA in the 'original' Pod Point app. If you also need to use the charging network, the current workaround is to keep your home charger on an account with 2FA disabled, and create a second Pod Point account with 2FA enabled and your card details added. This keeps your home charger accessible in Home Assistant, whilst still allowing you to use the charging network.",
+            "mfa_unsupported": "Pod Point have made an active decision to prevent third parties from requesting SMS verification codes, so you are unable to use this integration with 2FA enabled. To disable 2FA, first set up your account in the Pod Home app, then go back to the 'original' Pod Point app and turn 2FA off there. If you also need to use the charging network, the current workaround is to keep your home charger on an account with 2FA disabled, and create a second Pod Point account with 2FA enabled and your card details added. This keeps your home charger accessible in Home Assistant, whilst still allowing you to use the charging network.",
             "cannot_connect": "Unable to connect to Pod Point. Please try again later.",
             "session": "Unable to create a user session. Please try again later.",
             "unknown": "Unexpected error. Please check the logs."

@@ -3,7 +3,13 @@
 > [!IMPORTANT]
 > **Accounts with two-factor authentication (2FA, a code sent by SMS) cannot be used with this integration.** Pod Point have made an active decision to prevent third parties from requesting SMS verification codes.
 >
-> **If you only charge at home:** turn 2FA off in the original Pod Point app, then sign in here as normal.
+> **To turn 2FA off**, do these in order:
+>
+> 1. Set up your account and charger in the newer **Pod Home** app.
+> 2. Go back to the original **Pod Point** app, and turn 2FA off there.
+> 3. Sign in here as normal.
+>
+> **If you only charge at home,** that is all you need to do.
 >
 > **If you also charge in public on the Pod Point network:** use two separate Pod Point accounts.
 >
@@ -610,7 +616,7 @@ Symptom | What to do
 ---|---
 Smart charging or the charging controls stopped working after moving to the Pod Home app | Update to 4.0.0 or newer, and see [Pod Home chargers](#pod-home-chargers).
 Basic charging mode is unavailable | Smart charging is on, so the mode has no effect. Turn smart charging off first.
-Sign in fails with a two-factor authentication message | See the notice at the top of this page.
+Sign in fails with a two-factor authentication message | Set up the Pod Home app, then turn two-factor authentication off in the original Pod Point app. See the notice at the top of this page.
 Entities are unavailable | Pod Point could not be reached, kept blocking requests for more than 15 minutes, or left the pod out of its latest response. The integration retries every 5 minutes, or you can [refresh it yourself](#if-your-charger-becomes-unavailable). Check the Pod Point app and your logs.
 Cable connected is unavailable | The pod reports that it is not online. Check its Wi-Fi connection.
 A pod shows "Pending" | The pod has not yet acknowledged a change. Wait up to 10 minutes and check its Wi-Fi connection.
