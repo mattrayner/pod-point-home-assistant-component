@@ -42,7 +42,7 @@
             "user": {
                 "data": {
                     "binary_sensor": "Cable status sensor enabled.",
-                    "select": "Basic charge mode selector enabled.",
+                    "select": "Basic charging mode selector enabled.",
                     "sensor": "Pod status, energy and cost sensors enabled.",
                     "switch": "Charging switch enabled.",
                     "http_debug": "Enable verbose HTTP logging.",
@@ -50,7 +50,7 @@
                 },
                 "data_description": {
                     "binary_sensor": "Create the cable and cloud connection binary sensors.",
-                    "select": "Create the basic charge mode selector.",
+                    "select": "Create the basic charging mode selector.",
                     "sensor": "Create the sensors.",
                     "switch": "Create the charging switches.",
                     "update": "Create the firmware update entity.",
@@ -231,7 +231,7 @@
     "services": {
         "charge_now": {
             "name": "Set Pod Point Pod to 'Charge Now'",
-            "description": "Sets a pod to 'Charge Now' for a duration specified. Used to override a schedule temporarily, allowing you to charge for a certain period only. Please allow 5 minutes for mode to change on the pod.",
+            "description": "Sets a pod to 'Charge Now' for a duration specified. Used to override a schedule temporarily, allowing you to charge for a certain period only. Please allow up to 10 minutes for the mode to change on the pod.",
             "fields": {
                 "config_entry_id": {
                     "name": "Pod Point Account",
@@ -257,7 +257,7 @@
         },
         "stop_charge_now": {
             "name": "Stop Pod Point Pod 'Charge Now'",
-            "description": "Ends a pod's 'Charge Now' mode. Please allow 5 minutes for mode to change on the pod.",
+            "description": "Ends a pod's 'Charge Now' mode. Please allow up to 10 minutes for the mode to change on the pod.",
             "fields": {
                 "config_entry_id": {
                     "name": "Pod Point Account",
