@@ -220,3 +220,42 @@ async def test_vehicle_linked_later(hass, pod_point):
             await hass.async_block_till_done()
             assert hass.states.get(battery).state == value
             assert "battery" != hass.states.get(battery).attributes.get("device_class")
+
+
+async def test_connected_car(hass, pod_point):
+    """The states of a real car, in every mode the charger was put into"""
+    entry = await set_up(hass)
+    seen = []
+    for car in (None, "SUSPENDED_EV", "CHARGING", "SUSPENDED_EV", None):
+        pod_point.car = car
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        seen.append(
+            (
+                state(hass, "binary_sensor.psl_123456_cable_connected"),
+                state(hass, "sensor.psl_123456_status"),
+                # An open charge is not a completed one
+                state(hass, "sensor.psl_123456_last_completed_charge_cost"),
+                state(hass, "sensor.psl_123456_total_charging_time"),
+                state(hass, "sensor.psl_123456_current_session_energy"),
+                state(hass, "sensor.psl_123456_total_energy"),
+            )
+        )
+    done = ("1.0", "14400", "0.0", "6.0")
+    # Counted while it charges
+    charging = ("1.0", "14400", "0.2", "6.2")
+    assert seen == [
+        ("off", "available", *done),
+        ("on", "suspended-ev", *done),
+        ("on", "charging", *charging),
+        ("on", "suspended-ev", *done),
+        ("off", "available", *done),
+    ]
+
+    pod_point.car = "CHARGING"
+    for change in ({"smart": True, "requested_at": None}, {"smart": False}):
+        vars(pod_point).update(change)
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        assert state(hass, "sensor.psl_123456_status") == "charging"
+        assert state(hass, "binary_sensor.psl_123456_charging_available") == "on"

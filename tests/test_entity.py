@@ -367,6 +367,12 @@ async def test_pod_point_entity(hass, bypass_get_data):
     entity._PodPointEntity__update_attrs()
     assert entity.state == "pending"
 
+    # The charger may never send anything, such as when a command changed nothing
+    entity.coordinator.command_sent_at[entity.pod.id] -= timedelta(minutes=11)
+    entity.pod.last_message_at -= timedelta(minutes=11)
+    entity._PodPointEntity__update_attrs()
+    assert entity.state == "out-of-service"
+
 
 @pytest.mark.asyncio
 async def test_compare_state(hass, bypass_get_data):

@@ -91,6 +91,10 @@ def _pod_attributes(pod: Pod) -> Dict[str, Any]:
     return attrs
 
 
+# How long to wait for the charger to act on a command
+PENDING_LIMIT = timedelta(minutes=10)
+
+
 class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
     """Pod Point Entity"""
 
@@ -147,7 +151,12 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
 
         # The lifetime totals are unknown, not zero, until the history is loaded
         if not self.charges_loaded:
-            for key in ("total_kwh", "total_charge_seconds", "total_cost"):
+            for key in (
+                "total_kwh",
+                "total_charge_seconds",
+                "total_cost",
+                "current_kwh",
+            ):
                 if key in attrs:
                     attrs[key] = None
 
@@ -188,6 +197,8 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
             command_sent_at is not None
             and self.pod.last_message_at is not None
             and command_sent_at > self.pod.last_message_at
+            # The charger may have had no reason to send anything, or be offline
+            and dt_util.utcnow() - command_sent_at < PENDING_LIMIT
         )
 
         if should_be_waiting_state:
