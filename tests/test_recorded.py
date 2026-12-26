@@ -190,6 +190,8 @@ async def test_values(hass, pod_point):
     }.items():
         assert state(hass, entity) == value, entity
 
-    attributes = hass.states.get("binary_sensor.psl_123456_charging_available").attributes
+    attributes = hass.states.get(
+        "binary_sensor.psl_123456_charging_available"
+    ).attributes
     assert attributes["charger_offering_energy"] is True
     assert attributes["charger_reason"] == "CHARGE_NOW"

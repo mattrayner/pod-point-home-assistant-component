@@ -572,7 +572,7 @@ USER_COMPLETE_FIXTURE = {
         },
         "vehicle": {
             "id": 129,
-            "uuid": "citroenC5AircrossPlugInHybrid",
+            "uuid": "00000000-0000-4000-8000-000000000001",
             "name": "C5 Aircross Plug-in Hybrid",
             "capacity": 7,
             "batteryCapacity": 13.2,
