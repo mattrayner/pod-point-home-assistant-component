@@ -25,7 +25,7 @@
         "error": {
             "auth": "Email/Password authentication failed.",
             "no_pods": "Your email address and password work, but there are no pods on this account. Sign in with the account which your home charger is on.",
-            "mfa_unsupported": "Pod Point have made an active decision to prevent third parties from requesting SMS verification codes, so you are unable to use this integration with 2FA enabled. We recommend disabling 2FA in the 'original' Pod Point app. If you also need to use the charging network, the current workaround is to keep your home charger on an account with 2FA disabled, and create a second Pod Point account with 2FA enabled and your card details added. This keeps your home charger accessible in Home Assistant, whilst still allowing you to use the charging network.",
+            "mfa_unsupported": "Pod Point have made an active decision to prevent third parties from requesting SMS verification codes, so you are unable to use this integration with 2FA enabled. To disable 2FA, first set up your account in the Pod Home app, then go back to the 'original' Pod Point app and turn 2FA off there. If you also need to use the charging network, the current workaround is to keep your home charger on an account with 2FA disabled, and create a second Pod Point account with 2FA enabled and your card details added. This keeps your home charger accessible in Home Assistant, whilst still allowing you to use the charging network.",
             "cannot_connect": "Unable to connect to Pod Point. Please try again later.",
             "session": "Unable to create a user session. Please try again later.",
             "unknown": "Unexpected error. Please check the logs."
@@ -42,7 +42,7 @@
             "user": {
                 "data": {
                     "binary_sensor": "Cable status sensor enabled.",
-                    "select": "Basic charge mode selector enabled.",
+                    "select": "Basic charging mode selector enabled.",
                     "sensor": "Pod status, energy and cost sensors enabled.",
                     "switch": "Charging switch enabled.",
                     "http_debug": "Enable verbose HTTP logging.",
@@ -50,7 +50,7 @@
                 },
                 "data_description": {
                     "binary_sensor": "Create the cable and cloud connection binary sensors.",
-                    "select": "Create the basic charge mode selector.",
+                    "select": "Create the basic charging mode selector.",
                     "sensor": "Create the sensors.",
                     "switch": "Create the charging switches.",
                     "update": "Create the firmware update entity.",
@@ -231,7 +231,7 @@
     "services": {
         "charge_now": {
             "name": "Set Pod Point Pod to 'Charge Now'",
-            "description": "Sets a pod to 'Charge Now' for a duration specified. Used to override a schedule temporarily, allowing you to charge for a certain period only. Please allow 5 minutes for mode to change on the pod.",
+            "description": "Sets a pod to 'Charge Now' for a duration specified. Used to override a schedule temporarily, allowing you to charge for a certain period only. Please allow up to 10 minutes for the mode to change on the pod.",
             "fields": {
                 "config_entry_id": {
                     "name": "Pod Point Account",
@@ -257,7 +257,7 @@
         },
         "stop_charge_now": {
             "name": "Stop Pod Point Pod 'Charge Now'",
-            "description": "Ends a pod's 'Charge Now' mode. Please allow 5 minutes for mode to change on the pod.",
+            "description": "Ends a pod's 'Charge Now' mode. Please allow up to 10 minutes for the mode to change on the pod.",
             "fields": {
                 "config_entry_id": {
                     "name": "Pod Point Account",
