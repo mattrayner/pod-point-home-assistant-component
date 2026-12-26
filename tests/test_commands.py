@@ -34,6 +34,8 @@ from .fixtures import POD_COMPLETE_FIXTURE
 from .ha import async_fire_time_changed
 from .test_quality import CLIENT, set_up
 
+UTCNOW = "custom_components.pod_point.coordinator.dt_util.utcnow"
+
 
 async def charge_now(hass):
     await hass.services.async_call(
@@ -557,3 +559,54 @@ async def test_listener_and_timer_during_command_check_stay_full_polls(
             assert pods.call_count == 3
             assert connectivity.call_count == 2
             assert charges.call_count == 2
+
+
+async def test_a_blocked_command_says_to_try_again(hass, bypass_get_data):
+    coordinator = (await set_up(hass)).runtime_data
+    send = AsyncMock(side_effect=ApiServerError(403, "secret"))
+
+    # Without a time from Pod Point there is no telling if it is over, so each is sent
+    for _ in range(2):
+        with pytest.raises(HomeAssistantError, match="in a few minutes") as error:
+            await coordinator.async_send_command(send())
+        assert error.value.translation_key == "rate_limited"
+        assert "secret" not in str(error.value)
+
+    assert send.await_count == 2
+
+
+async def test_a_blocked_command_says_when_to_try_again(hass, bypass_get_data):
+    coordinator = (await set_up(hass)).runtime_data
+    now = dt_util.utcnow()
+    blocked = ApiServerError(429, "x", retry_after=90.2)
+    send = AsyncMock(side_effect=[blocked, True])
+
+    with patch(f"{CLIENT}.async_get_all_pods") as pods, patch(UTCNOW) as utcnow:
+        utcnow.return_value = now
+        with pytest.raises(HomeAssistantError, match="in 91 seconds"):
+            await coordinator.async_send_command(send())
+
+        # Nothing is sent until then, by a command or a poll
+        utcnow.return_value = now + timedelta(seconds=30)
+        with pytest.raises(HomeAssistantError, match="in 61 seconds"):
+            await coordinator.async_send_command(send())
+        await coordinator.async_refresh()
+        assert send.await_count == 1
+        assert pods.call_count == 0
+        assert coordinator.last_update_success
+
+        utcnow.return_value = now + timedelta(seconds=91)
+        assert await coordinator.async_send_command(send()) is True
+
+
+async def test_a_blocked_command_does_not_bring_back_entities(hass, bypass_get_data):
+    coordinator = (await set_up(hass)).runtime_data
+    error = ApiServerError(429, "x", retry_after=90.0)
+
+    with patch(f"{CLIENT}.async_get_all_pods", side_effect=ApiConnectionError("x")):
+        await coordinator.async_refresh()
+        with pytest.raises(HomeAssistantError, match="in 90 seconds"):
+            await coordinator.async_send_command(AsyncMock(side_effect=error)())
+        await coordinator.async_refresh()
+
+    assert not coordinator.last_update_success

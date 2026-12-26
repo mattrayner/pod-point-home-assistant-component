@@ -27,6 +27,7 @@ PLACEHOLDERS = {
     "error": "timeout",
     "count": "2",
     "reason": "timed out",
+    "seconds": "90",
 }
 
 # Rules which do not suit this project

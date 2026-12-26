@@ -5,6 +5,7 @@ Data coordinator for pod point client
 import asyncio
 from datetime import datetime, timedelta, timezone
 import logging
+import math
 import traceback
 from typing import Any, Awaitable, Coroutine, Dict, List, Set, Tuple, cast
 
@@ -403,6 +404,22 @@ Updated Charges: %s\nCombined Charges: %s",
                 translation_placeholders={"error": type(exception).__name__},
             ) from None  # Home Assistant logs the cause, with its message
 
+    def __rate_limited_error(self, retry_after: float | None = None) -> Exception:
+        """Tell the user when to try a command again, if Pod Point have said."""
+        if self._blocked_until is not None:
+            retry_after = (self._blocked_until - dt_util.utcnow()).total_seconds()
+        if not retry_after:
+            return HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="rate_limited"
+            )
+
+        wait = min(max(retry_after, 1), MAX_BLOCK_WAIT.total_seconds())
+        return HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="rate_limited_retry",
+            translation_placeholders={"seconds": str(math.ceil(wait))},
+        )
+
     def __keep_data_while_blocked(self, exception: Exception) -> bool:
         """Should the last values be kept, as Pod Point are only limiting requests?
 
@@ -478,6 +495,12 @@ Updated Charges: %s\nCombined Charges: %s",
 
     async def async_send_command[_T](self, command: Awaitable[_T]) -> _T:
         """Await a command sent to Pod Point, raising errors suitable for the user."""
+        # Sending it anyway could make Pod Point block us for longer
+        if self._blocked_until is not None and dt_util.utcnow() < self._blocked_until:
+            if isinstance(command, Coroutine):
+                command.close()
+            raise self.__rate_limited_error()
+
         try:
             return await command
         except asyncio.CancelledError:
@@ -499,8 +522,12 @@ Updated Charges: %s\nCombined Charges: %s",
         ) as exception:
             # The change may still have been made, so check. After a SignInError, by an
             # earlier request of the same command
-            if not _is_blocked(exception):
-                await self.__async_uncancelled(self.async_request_refresh())
+            if _is_blocked(exception):
+                self.__keep_data_while_blocked(exception)
+                raise self.__rate_limited_error(
+                    getattr(exception, "retry_after", None)
+                ) from exception
+            await self.__async_uncancelled(self.async_request_refresh())
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="cannot_connect",

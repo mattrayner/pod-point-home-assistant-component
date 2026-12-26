@@ -429,7 +429,7 @@ Pod Point home chargers which appear in your Pod Point account, including Solo (
 
 This is a cloud integration: it polls the Pod Point servers (every 5 minutes) for your pods, connection status and recent charges. Your account, including the balance, and firmware information are checked every fifth update. Changes made by actions can take up to 10 minutes to be acknowledged by the pod.
 
-Pod Point temporarily block accounts which send many requests within a minute. The last values are kept for 15 minutes, or for as long as Pod Point ask us to wait, but commands can fail. Avoid automations which send commands every few seconds, and using the same account in more than one Home Assistant.
+Pod Point temporarily block accounts which send many requests within a minute. The last values are kept for 15 minutes, or for as long as Pod Point ask us to wait, but commands fail with an error which says when to try again, if Pod Point have told us. Avoid automations which send commands every few seconds, and using the same account in more than one Home Assistant.
 
 The Signal Strength and Last Message Received sensors are disabled by default on new installations. Enable them from the device page.
 
