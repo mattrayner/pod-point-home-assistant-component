@@ -47,6 +47,9 @@ UpdateFailedUnreachable: type[UpdateFailed] = getattr(
 # Repair issues can belong to a config entry from Home Assistant 2026.11
 ISSUES_HAVE_CONFIG_ENTRY = (MAJOR_VERSION, MINOR_VERSION) >= (2026, 11)
 
+# How long the last values are kept while Pod Point refuse requests
+BLOCK_LIMIT = timedelta(minutes=15)
+
 
 def failure_reason(exception: Exception) -> str:
     """Say why Pod Point could not be used, for the log and error messages.
@@ -134,6 +137,9 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
         # Set by each successful poll, until absences have been counted for it
         self.uncounted_response = False
         self._full_poll_at: datetime | None = None
+        # When Pod Point started refusing requests, and when they said to try again
+        self._blocked_since: datetime | None = None
+        self._blocked_until: datetime | None = None
         self._newest_charge_id: int | None = None  # From any location, to page back to
         # When each pod, by id, was last sent a command
         self.command_sent_at: Dict[int | None, datetime] = {}
@@ -150,6 +156,9 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
 
     async def _async_update_data(self) -> List[Pod]:
         """Update data via library."""
+        if self._blocked_until is not None and dt_util.utcnow() < self._blocked_until:
+            return self.data
+
         try:
             _LOGGER.debug("Updating pods and charges")
             task = asyncio.current_task()
@@ -313,6 +322,11 @@ Updated Charges: %s\nCombined Charges: %s",
             self.unmatched_charge_count = unmatched_charge_count
 
             self.online = True
+            if self._blocked_since is not None:
+                # After longer than the limit, Home Assistant logs the recovery itself
+                if self.last_update_success:
+                    _LOGGER.info("Pod Point are accepting requests again")
+                self._blocked_since = self._blocked_until = None
             # Several commands in a row say little about how long a pod has been missing
             self.uncounted_response = not after_command
             if not quick:
@@ -341,6 +355,9 @@ Updated Charges: %s\nCombined Charges: %s",
 
         # Pod Point could not be reached, or reported a temporary server error
         except (ApiConnectionError, aiohttp.ClientError, TimeoutError) as exception:
+            if self.__keep_data_while_blocked(exception):
+                return self.data
+
             self.online = False
             # Waiting longer than asked is fine, but never poll sooner than usual.
             # Before the first success, Home Assistant retries setup sooner anyway
@@ -383,6 +400,38 @@ Updated Charges: %s\nCombined Charges: %s",
                 translation_key="unexpected_error",
                 translation_placeholders={"error": type(exception).__name__},
             ) from None  # Home Assistant logs the cause, with its message
+
+    def __keep_data_while_blocked(self, exception: Exception) -> bool:
+        """Should the last values be kept, as Pod Point are only limiting requests?
+
+        Not for longer than the limit, nor if there are no current values to keep.
+        """
+        self._blocked_until = None
+        if not _is_blocked(exception):
+            return False
+
+        now = dt_util.utcnow()
+        started = self._blocked_since is None
+        if self._blocked_since is None:
+            self._blocked_since = now
+
+        if cast(List[Pod] | None, self.data) is None or not self.last_update_success:
+            return False
+
+        retry_after = getattr(exception, "retry_after", None) or 0
+        # Compared as numbers, as the time asked for can be too long for a date
+        blocked_for = (now - self._blocked_since).total_seconds()
+        if blocked_for + retry_after > BLOCK_LIMIT.total_seconds():
+            return False
+
+        if retry_after:
+            self._blocked_until = now + timedelta(seconds=retry_after)
+        if started:
+            _LOGGER.info(
+                "Pod Point are limiting requests (%s), so the last values are kept",
+                failure_reason(exception),
+            )
+        return True
 
     @callback
     def async_update_listeners(self) -> None:
