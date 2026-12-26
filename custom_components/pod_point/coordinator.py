@@ -901,18 +901,25 @@ Updated Charges: %s\nCombined Charges: %s",
     async def __async_update_smart_charging(
         self, pod: Pod, previous: Pod | None, after_command: bool
     ) -> None:
-        request = self.api.async_get_smart_charging_status(pod=pod)
+        request = self.api.async_get_smart_charging(pod=pod)
         # Which entities a pod gets depends on this, so without an earlier value a
         # failure must fail the poll, for setup to be retried
         if previous is None:
-            status = await request
+            smart_charging = await request
         else:
-            fetched, status = await self.__async_optional(
+            fetched, smart_charging = await self.__async_optional(
                 "smart charging status", pod, request
             )
             if not fetched:
                 pod.smart_charging_status = previous.smart_charging_status
+                pod.vehicle = previous.vehicle
                 return
+
+        status = smart_charging.status if smart_charging else None
+        if smart_charging is not None and smart_charging.vehicles is not None:
+            pod.vehicle = smart_charging.primary_vehicle
+        elif previous is not None:
+            pod.vehicle = previous.vehicle
 
         if status is not None:
             self._pod_home_ids.add(pod.id)
@@ -931,3 +938,5 @@ Updated Charges: %s\nCombined Charges: %s",
                 self._not_pod_home.add(pod.id)
 
         pod.smart_charging_status = status
+        if status is None:
+            pod.vehicle = None

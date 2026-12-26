@@ -1,4 +1,4 @@
-"""A Pod Home charger which answers as Pod Point did on 2026-12-25.
+"""A Pod Home charger which answers as Pod Point did on 2026-12-25 and 26.
 
 recorded_pod_home.json holds real replies, with every personal value replaced. Unlike
 hand written fixtures, a test which uses these fails if the code expects something
@@ -34,6 +34,12 @@ class RecordedPodPoint:
         self.requested_at = datetime.now(timezone.utc) - timedelta(hours=1)
         self.ends_at = None  # With requested_at, None means Always on
         self.requests = []
+        # What the connector reported: SUSPENDED_EV when just plugged in, or once the car
+        # is full, and CHARGING in between. The status of the pod was charging for both
+        self.car = None
+        self.car_kwh = 0
+        # Whether the car has been unplugged since, which is when its charge is completed
+        self.unplugged = False
 
     @property
     def mode(self):
@@ -55,9 +61,14 @@ class RecordedPodPoint:
             return self._unit_override(method, sent)
         if name == "pods":
             answer = reply("pods")
-            answer["body"]["pods"][0]["charge_override"] = self._override()
+            pod = answer["body"]["pods"][0]
+            pod["charge_override"] = self._override()
+            if self.car:
+                pod["statuses"][0].update(
+                    id=2, name="Charging", key_name="charging", label="Charging"
+                )
             return answer
-        return reply(
+        answer = reply(
             {
                 "verifyPassword": "sign_in",
                 "token": "refresh",
@@ -69,6 +80,29 @@ class RecordedPodPoint:
                 "connectivity-status": f"connectivity {self.mode}",
             }[name]
         )
+        if self.car and name == "connectivity-status":
+            answer["body"]["evses"][0]["connectors"][0]["chargingState"] = self.car
+        if (self.car or self.unplugged) and name == "charges":
+            answer["body"]["charges"].insert(0, self._newest_charge())
+        return answer
+
+    def _newest_charge(self):
+        """The same charge throughout. Its start moved to when power began to flow, and
+        it has no duration or cost while the car is connected"""
+        charge = reply("charges")["body"]["charges"][0]
+        started = datetime.now(timezone.utc) - timedelta(
+            minutes=3 if self.car_kwh else 5
+        )
+        charge.update(id=106, starts_at=started.isoformat(timespec="seconds"))
+        charge.update(ends_at=None, kwh_used=self.car_kwh)
+        charge.update(duration=0, energy_cost=0)
+        charge["charging_duration"] = {"raw": None, "formatted": None}
+        if self.unplugged:
+            ended = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            charge.update(ends_at=ended, duration=44, energy_cost=11)
+            minutes = [{"unit": "minutes", "value": "12"}]
+            charge["charging_duration"] = {"raw": 762, "formatted": minutes}
+        return charge
 
     def _override(self):
         if self.requested_at is None:
@@ -82,7 +116,17 @@ class RecordedPodPoint:
 
     def _smart_charging(self, method, sent):
         if method == "GET":
-            return reply("smart ACTIVE" if self.smart else "smart INACTIVE")
+            answer = reply("smart ACTIVE" if self.smart else "smart INACTIVE")
+            if self.car:
+                link = answer["body"]["vehicleLinks"][0]
+                link["isPluggedInToThisCharger"] = True
+                link["vehicle"]["chargeState"].update(
+                    isPluggedIn=True,
+                    isCharging=True,
+                    isFullyCharged=False,
+                    powerDeliveryState="PLUGGED_IN:CHARGING",
+                )
+            return answer
         wanted = sent["status"] == "ACTIVE"
         if wanted == self.smart:
             return reply("set smart unchanged")

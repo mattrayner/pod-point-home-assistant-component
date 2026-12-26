@@ -115,6 +115,12 @@
             },
             "account_balance": {
                 "name": "Pod Point balance"
+            },
+            "vehicle_battery": {
+                "name": "Vehicle battery"
+            },
+            "vehicle_charge_limit": {
+                "name": "Vehicle charge limit"
             }
         },
         "binary_sensor": {

@@ -114,7 +114,7 @@ def bypass_get_data_fixture():
         "podpointclient.client.PodPointClient.async_get_connectivity_status",
         return_value=connectivity_status,
     ), patch(
-        "podpointclient.client.PodPointClient.async_get_smart_charging_status",
+        "podpointclient.client.PodPointClient.async_get_smart_charging",
         return_value=None,
     ), patch(
         "podpointclient.client.PodPointClient.async_get_charger_charge_overrides",

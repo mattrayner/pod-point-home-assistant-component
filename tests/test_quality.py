@@ -258,10 +258,13 @@ async def test_unavailable_is_logged_once(hass, bypass_get_data, caplog, raised)
 
 async def test_diagnostics_hold_no_personal_data(hass, bypass_get_data):
     entry = await set_up(hass, {**MOCK_CONFIG, CONF_REFRESH_TOKEN: "very-secret-token"})
+    coordinator = entry.runtime_data
+    pod = coordinator.data[0]
+    charge = coordinator.recent_charges[0]
+    charge.location.address.business_name = "Secret Street 42"
 
     result = await async_get_config_entry_diagnostics(hass, entry)
     text = json.dumps(result, default=str)
-    pod = entry.runtime_data.data[0]
 
     for secret in (
         MOCK_CONFIG[CONF_EMAIL],
@@ -270,10 +273,19 @@ async def test_diagnostics_hold_no_personal_data(hass, bypass_get_data):
         pod.ppid,
         pod.firmware.serial_number,
         entry.runtime_data.user.account.uid,
+        "Secret Street 42",
         '"lat"',
+        '"lng"',
+        '"address"',
+        '"street"',
+        '"postcode"',
+        '"city"',
+        '"business_name"',
     ):
         assert secret not in text
     assert result["pods"][0]["model"] == pod.model.name
+    assert result["pods"][0]["timezone"] == pod.timezone
+    assert result["recent_charges"][0]["location_timezone"] == charge.location.timezone
 
 
 async def test_diagnostics_count_charges(hass, bypass_get_data):

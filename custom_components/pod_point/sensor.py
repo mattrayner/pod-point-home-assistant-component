@@ -10,6 +10,7 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import (
+    PERCENTAGE,
     SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
     EntityCategory,
     UnitOfEnergy,
@@ -98,6 +99,31 @@ async def async_setup_entry(
         _async_add_balance_later(coordinator, entry, async_add_devices)
 
     async_add_devices(sensors)
+    _async_add_vehicles(coordinator, entry, async_add_devices)
+
+
+@callback
+def _async_add_vehicles(
+    coordinator: PodPointDataUpdateCoordinator,
+    entry: PodPointConfigEntry,
+    async_add_devices: AddEntitiesCallback,
+) -> None:
+    """Add the vehicle sensors of each pod, now or once it is linked to a vehicle."""
+    added: set[int | None] = set()
+
+    @callback
+    def add_vehicles() -> None:
+        sensors: list[SensorEntity] = []
+        for i, pod in enumerate(coordinator.data or []):
+            if pod.vehicle is not None and pod.id not in added:
+                added.add(pod.id)
+                sensors.append(PodPointVehicleBatterySensor(coordinator, entry, i))
+                sensors.append(PodPointVehicleChargeLimitSensor(coordinator, entry, i))
+        if sensors:
+            async_add_devices(sensors)
+
+    add_vehicles()
+    entry.async_on_unload(coordinator.async_add_listener(add_vehicles))
 
 
 @callback
@@ -394,7 +420,7 @@ class PodPointTotalEnergySensor(PodPointSensor):
             "suggested_area": "Outside",
             "total_kwh": new_total,
             "total_kwh_difference": self.total_kwh_diff,
-            "current_kwh": pod.current_kwh,
+            "current_kwh": pod.current_kwh if self.charges_loaded else None,
         }
 
         self.extra_attrs = attrs
@@ -834,3 +860,55 @@ class PodPointChargingAvailableToSensor(PodPointEntity, SensorEntity):
     @property
     def entity_picture(self) -> str | None:
         return None
+
+
+class PodPointVehicleSensor(PodPointEntity, SensorEntity):
+    """What the manufacturer of the vehicle linked to a pod last reported about it."""
+
+    _attr_has_entity_name = True
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 0
+
+    @property
+    def extra_state_attributes(self) -> Dict[str, Any]:
+        vehicle = self.pod.vehicle
+        updated = vehicle.last_updated if vehicle else None
+        return {"reported_at": updated.isoformat() if updated else None}
+
+    @property
+    def entity_picture(self) -> str | None:
+        return None
+
+
+class PodPointVehicleBatterySensor(PodPointVehicleSensor):
+    """The battery level of the vehicle.
+
+    It has no battery device class, or Home Assistant would show it as the pod's own.
+    """
+
+    _attr_translation_key = "vehicle_battery"
+
+    @property
+    def unique_id(self) -> str:
+        return f"{super().unique_id}_vehicle_battery"
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the native value of the sensor."""
+        return self.pod.vehicle.battery_level if self.pod.vehicle else None
+
+
+class PodPointVehicleChargeLimitSensor(PodPointVehicleSensor):
+    """The battery level at which the vehicle stops charging."""
+
+    _attr_translation_key = "vehicle_charge_limit"
+
+    @property
+    def unique_id(self) -> str:
+        return f"{super().unique_id}_vehicle_charge_limit"
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the native value of the sensor."""
+        return self.pod.vehicle.charge_limit if self.pod.vehicle else None

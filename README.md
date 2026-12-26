@@ -44,6 +44,8 @@ Platform | Description
 `sensor` (Charge schedule) | Summary of the pod's charging schedule, such as `Daily 00:30–04:30`, or `Blocked` if it only blocks charging (`Blocked Mon, Tue` if only on those days), with each day in the `schedules` attribute.
 `sensor` (Charging available from) | When the current or next charging window starts.
 `sensor` (Charging available to) | When the current or next charging window ends. During a boost, when the boost ends, even if your schedule then carries on.
+`sensor` (Vehicle battery) | Battery level of the vehicle linked to the pod in the Pod Point app, if there is one. It comes from the vehicle's manufacturer, so can be hours old: see the `reported_at` attribute. Only on Pod Home chargers. With several vehicles, it is the primary one, and unknown if none is.
+`sensor` (Vehicle charge limit) | Battery level at which the same vehicle stops charging, also from its manufacturer. If you unlink the vehicle, both sensors become unknown, and you can delete them once Home Assistant has restarted.
 `binary_sensor` (Charging available) | Whether the pod will charge now, with a `reason`. Unknown when smart charging is on and has not yet decided. The `charger_` attributes are what the charger itself reports.
 `sensor` (Signal Strength) | Shows WiFi signal strength of a given pod.
 `sensor` (Last message received) | When was a message last received from a given pod.
@@ -488,7 +490,7 @@ Sign in says there are no pods on the account | The email address and password w
 Charging allowed switch is unavailable | The pod is in manual mode or has a charge override, so a schedule has no effect.
 A removed pod still has a device | It is removed automatically once it has been missing from three updates in a row (restarting Home Assistant starts the count again). You can also delete it from the device page. If it was the only pod on the account, neither happens until you restart Home Assistant, after which you can delete the device.
 
-When opening an issue, attach the diagnostics file (integration menu, **Download diagnostics**). Your email, password and token are redacted, and location and serial numbers are left out. If a firmware update is available, the file includes that notice, which names your charger's PSL number. It also counts the charges fetched, those marked as home, and the home charges which match none of your pods, and describes the newest three charges: their times, energy, duration, whether they have a cost, whether they are marked as home and whether they match one of your pods.
+When opening an issue, attach the diagnostics file (integration menu, **Download diagnostics**). Your email, password and token are redacted, and location and serial numbers are left out. If a firmware update is available, the file includes that notice, which names your charger's PSL number. It also counts the charges fetched, those marked as home, and the home charges which match none of your pods, and describes the newest three charges: their times, energy, duration, whether they have a cost, whether they are marked as home, their location's time zone and whether they match one of your pods.
 
 ## Removing the integration
 

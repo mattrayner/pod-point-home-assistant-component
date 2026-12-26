@@ -11,6 +11,7 @@ from podpointclient.charge_override import ChargeOverride
 from podpointclient.errors import ApiConnectionError
 from podpointclient.factories import PodFactory
 from podpointclient.schedule import Schedule, ScheduleStatus
+from podpointclient.smart_charging import SmartCharging
 import pytest
 from .ha import async_fire_time_changed
 
@@ -49,7 +50,8 @@ def pod_home_fixture(bypass_get_data, freezer):
     """A Pod Home charger with smart charging off, following a schedule."""
     freezer.move_to(OUTSIDE)
     with patch(
-        f"{CLIENT}.async_get_smart_charging_status", return_value="INACTIVE"
+        f"{CLIENT}.async_get_smart_charging",
+        return_value=SmartCharging({"status": "INACTIVE"}),
     ) as status, patch(
         f"{CLIENT}.async_get_charger_charge_overrides", return_value=None
     ) as override, patch(
@@ -137,7 +139,7 @@ async def test_choosing_a_mode(hass, pod_home, option, method):
 
 
 async def test_mode_cannot_be_chosen_during_smart_charging(hass, pod_home):
-    pod_home[0].return_value = "ACTIVE"
+    pod_home[0].return_value = SmartCharging({"status": "ACTIVE"})
     entry = await set_up(hass)
     entity = hass.data["entity_components"]["select"].get_entity(SELECT)
 
@@ -159,7 +161,7 @@ async def test_mode_cannot_be_chosen_during_smart_charging(hass, pod_home):
 
 
 async def test_smart_charging_is_not_waiting_for_a_schedule(hass, pod_home):
-    pod_home[0].return_value = "ACTIVE"
+    pod_home[0].return_value = SmartCharging({"status": "ACTIVE"})
     entry = await set_up(hass)
     entry.runtime_data.data[0].statuses[0].key_name = "available"
     entry.runtime_data.async_update_listeners()
@@ -169,7 +171,7 @@ async def test_smart_charging_is_not_waiting_for_a_schedule(hass, pod_home):
 
 
 async def test_unrecognised_smart_charging_status(hass, pod_home):
-    pod_home[0].return_value = "SOMETHING_NEW"
+    pod_home[0].return_value = SmartCharging({"status": "SOMETHING_NEW"})
     await set_up(hass)
 
     assert hass.states.get(SWITCH).state == STATE_UNKNOWN
@@ -183,13 +185,13 @@ async def test_moving_to_pod_home_reloads(hass, pod_home):
     # The fixture shares one pod, so keep what was known about it before
     entry.runtime_data.pods = [type("Old", (), {"id": 12234, "is_pod_home": False})()]
     entry.runtime_data.pods[0].unit_id = 123456
-    for name in ("price", "model", "unit_connectors", "firmware"):
+    for name in ("price", "model", "unit_connectors", "firmware", "vehicle"):
         setattr(
             entry.runtime_data.pods[0], name, getattr(entry.runtime_data.data[0], name)
         )
 
     # Only checked now and then for a pod which was not Pod Home
-    pod_home[0].return_value = "INACTIVE"
+    pod_home[0].return_value = SmartCharging({"status": "INACTIVE"})
     entry.runtime_data.firmware_refresh = 1
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()

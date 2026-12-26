@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import aiohttp
 from homeassistant.helpers import entity_registry as er
+from podpointclient.smart_charging import SmartCharging
 import pytest
 
 from custom_components.pod_point.const import DOMAIN
@@ -187,6 +188,8 @@ async def test_values(hass, pod_point):
         "sensor.psl_123456_total_charging_time": "14400",
         "sensor.psl_123456_total_cost": "2.04",
         "sensor.psl_123456_total_energy": "6.0",
+        "sensor.psl_123456_vehicle_battery": "12",
+        "sensor.psl_123456_vehicle_charge_limit": "12",
     }.items():
         assert state(hass, entity) == value, entity
 
@@ -195,3 +198,76 @@ async def test_values(hass, pod_point):
     ).attributes
     assert attributes["charger_offering_energy"] is True
     assert attributes["charger_reason"] == "CHARGE_NOW"
+
+
+async def test_vehicle_linked_later(hass, pod_point):
+    """The vehicle can be linked in the app, or unlinked, at any time"""
+    battery = "sensor.psl_123456_vehicle_battery"
+    link = {"isPrimary": True, "vehicle": {"chargeState": {"batteryLevelPercent": 55}}}
+    api = "podpointclient.client.PodPointClient.async_get_smart_charging"
+    with patch(api, return_value=SmartCharging({"status": "INACTIVE"})) as smart:
+        entry = await set_up(hass)
+        assert hass.states.get(battery) is None
+
+        for reply, value in (
+            (SmartCharging({"status": "INACTIVE", "vehicleLinks": [link]}), "55"),
+            # Replies without smart charging, or vehicles, say nothing about the vehicle
+            (None, "55"),
+            (SmartCharging({"status": "INACTIVE"}), "55"),
+            (SmartCharging({"status": "INACTIVE", "vehicleLinks": []}), "unknown"),
+        ):
+            smart.return_value = reply
+            await entry.runtime_data.async_refresh()
+            await hass.async_block_till_done()
+            assert hass.states.get(battery).state == value
+            assert "battery" != hass.states.get(battery).attributes.get("device_class")
+
+
+async def test_connected_car(hass, pod_point):
+    """The states of a real car, in every mode the charger was put into"""
+    entry = await set_up(hass)
+    seen = []
+    for pod_point.car, pod_point.car_kwh, pod_point.unplugged in (
+        (None, 0, False),
+        ("SUSPENDED_EV", 0, False),
+        ("CHARGING", 0.2, False),
+        ("SUSPENDED_EV", 0.3, False),
+        (None, 0.3, True),
+    ):
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        seen.append(
+            (
+                state(hass, "binary_sensor.psl_123456_cable_connected"),
+                state(hass, "sensor.psl_123456_status"),
+                # An open charge is not a completed one
+                state(hass, "sensor.psl_123456_last_completed_charge_cost"),
+                state(hass, "sensor.psl_123456_total_charging_time"),
+                state(hass, "sensor.psl_123456_current_session_energy"),
+                state(hass, "sensor.psl_123456_total_energy"),
+            )
+        )
+    done = ("1.0", "14400", "0.0", "6.0")
+    assert seen == [
+        ("off", "available", *done),
+        ("on", "suspended-ev", *done),
+        # Counted while it charges, and kept once the car is full
+        ("on", "charging", "1.0", "14400", "0.2", "6.2"),
+        ("on", "suspended-ev", "1.0", "14400", "0.3", "6.3"),
+        # Pod Point fill in the cost and charging time once it is unplugged
+        ("off", "available", "0.11", "15162", "0.0", "6.3"),
+    ]
+
+    pod_point.car, pod_point.unplugged = "CHARGING", False
+    for change in ({"smart": True, "requested_at": None}, {"smart": False}):
+        vars(pod_point).update(change)
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        assert state(hass, "sensor.psl_123456_status") == "charging"
+        assert state(hass, "binary_sensor.psl_123456_charging_available") == "on"
+
+
+async def test_vehicle_reading_has_its_own_time(hass, pod_point):
+    await set_up(hass)
+    battery = hass.states.get("sensor.psl_123456_vehicle_battery")
+    assert battery.attributes["reported_at"] == "2026-01-02T03:04:05+00:00"
