@@ -38,6 +38,8 @@ class RecordedPodPoint:
         # is full, and CHARGING in between. The status of the pod was charging for both
         self.car = None
         self.car_kwh = 0
+        # Whether the car has been unplugged since, which is when its charge is completed
+        self.unplugged = False
 
     @property
     def mode(self):
@@ -80,11 +82,11 @@ class RecordedPodPoint:
         )
         if self.car and name == "connectivity-status":
             answer["body"]["evses"][0]["connectors"][0]["chargingState"] = self.car
-        if self.car and name == "charges":
-            answer["body"]["charges"].insert(0, self._open_charge())
+        if (self.car or self.unplugged) and name == "charges":
+            answer["body"]["charges"].insert(0, self._newest_charge())
         return answer
 
-    def _open_charge(self):
+    def _newest_charge(self):
         """The same charge throughout. Its start moved to when power began to flow, and
         it has no duration or cost while the car is connected"""
         charge = reply("charges")["body"]["charges"][0]
@@ -95,6 +97,11 @@ class RecordedPodPoint:
         charge.update(ends_at=None, kwh_used=self.car_kwh)
         charge.update(duration=0, energy_cost=0)
         charge["charging_duration"] = {"raw": None, "formatted": None}
+        if self.unplugged:
+            ended = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            charge.update(ends_at=ended, duration=44, energy_cost=11)
+            minutes = [{"unit": "minutes", "value": "12"}]
+            charge["charging_duration"] = {"raw": 762, "formatted": minutes}
         return charge
 
     def _override(self):
