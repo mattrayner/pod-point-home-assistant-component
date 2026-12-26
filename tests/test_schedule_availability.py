@@ -488,6 +488,22 @@ def test_summary_leaves_out_blocking_windows():
     assert summary(unknown) == "Unknown"
 
 
+def test_zero_length_schedule_skipped_consistently():
+    """Zero-length schedules (00:00:00–00:00:00) are skipped in summary and windows."""
+    zero = [_window(day, "00:00:00", day, "00:00:00") for day in range(1, 8)]
+    pod = _pod(*zero)
+    pod.smart_charging_status = "INACTIVE"
+    pod.manual_schedules, pod.charge_schedules = pod.charge_schedules, []
+
+    info = compute_charging_availability(
+        pod, now=datetime(2026, 12, 21, 12, tzinfo=timezone.utc)
+    )
+    assert info.available is False
+    assert info.available_from is None
+    assert info.available_to is None
+    assert info.schedule_summary == "Blocked"
+
+
 @pytest.mark.parametrize(
     "window,now,expected",
     [

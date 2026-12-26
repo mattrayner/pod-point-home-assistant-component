@@ -3,27 +3,28 @@ Data coordinator for pod point client
 """
 
 import asyncio
-from datetime import datetime, timedelta, timezone
 import logging
 import math
 import traceback
-from typing import Any, Awaitable, Coroutine, Dict, List, Set, Tuple, cast
+from collections.abc import Awaitable, Coroutine
+from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 
 import aiohttp
-
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
 from homeassistant.core import CALLBACK_TYPE, HassJob, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
-from homeassistant.helpers import issue_registry as ir, update_coordinator
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers import update_coordinator
 from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 from podpointclient.charge import Charge
 from podpointclient.client import PodPointClient
 from podpointclient.errors import (
-    APIError,
     ApiConnectionError,
+    APIError,
     ApiServerError,
     ApiTimeoutError,
     AuthError,
@@ -76,7 +77,7 @@ def _is_blocked(exception: Exception) -> bool:
     return isinstance(exception, ApiServerError) and exception.status in (403, 429)
 
 
-class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
+class PodPointDataUpdateCoordinator(DataUpdateCoordinator[list[Pod]]):
     """Class to manage fetching data from the API."""
 
     _firmware_refresh_interval = 5  # How many refreshes between a firmware update call
@@ -91,26 +92,26 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
     ) -> None:
         """Initialize."""
         self.api: PodPointClient = client
-        self.platforms: List[str] = []
-        self.pods: List[Pod] = []
+        self.platforms: list[str] = []
+        self.pods: list[Pod] = []
         # PPID to device identifier, as settled by the device registry migration
-        self.device_identifiers: Dict[str, str] = {}
+        self.device_identifiers: dict[str, str] = {}
         # The account's pods no longer match ours, so none may be commanded
         self.pods_unconfirmed = False
         # Pods left out of the last response, which are kept until confirmed gone
-        self.missing_pod_ids: Set[int | None] = set()
+        self.missing_pod_ids: set[int | None] = set()
         # Pods whose device was deleted, so entities are recreated if they return
-        self.forgotten_pod_ids: Set[int | None] = set()
+        self.forgotten_pod_ids: set[int | None] = set()
         # Successful refreshes in a row which each device or pod has been absent
         # from. Setup replaces this with one which outlives reloads.
-        self.absences: Dict[str, int] = {}
+        self.absences: dict[str, int] = {}
         # Cancels the update due when charging next becomes available or unavailable
         self._cancel_boundary: CALLBACK_TYPE | None = None
-        self.home_charges: List[Charge] = []
+        self.home_charges: list[Charge] = []
         # The newest few charges from any location, to help explain what is counted
-        self.recent_charges: List[Charge] = []
+        self.recent_charges: list[Charge] = []
         # Every charge fetched, from any location, and whether it was marked as home
-        self._fetched_charges: Dict[int, bool] = {}
+        self._fetched_charges: dict[int, bool] = {}
         self.unmatched_charge_count = 0  # Home charges which match none of our pods
         self.charges_perpage_all = (
             500  # When we are fetching all charges (new pod, or first launch)
@@ -118,24 +119,24 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
         self.charges_perpage_update = (
             3  # Fetching an update, unlikely to change from poll to poll by more than 1
         )
-        self.pod_dict: Dict[int | None, Pod] | None = None
+        self.pod_dict: dict[int | None, Pod] | None = None
         self.online: bool | None = None
         self.firmware_refresh = 1  # Initial refresh will be a firmware refresh too, ensuring we pull firmware for all pods at startup
         self.user: User | None = None
         # Requests the poll can do without, which are currently failing
-        self._failing_requests: Set[str] = set()
+        self._failing_requests: set[str] = set()
         # Pods which Pod Point said are not Pod Home, so are only checked now and then
-        self._not_pod_home: Set[int | None] = set()
+        self._not_pod_home: set[int | None] = set()
         # Pods which have been Pod Home, so are always checked
-        self._pod_home_ids: Set[int | None] = set()
+        self._pod_home_ids: set[int | None] = set()
         # Replies in a row, by pod id, saying that the pod is not Pod Home
-        self._not_pod_home_replies: Dict[int | None, int] = {}
+        self._not_pod_home_replies: dict[int | None, int] = {}
         # False until the history can be trusted, so totals are not reported as zero
         self.charges_loaded = False
         self._empty_histories = 0
         self._charges_fetched = False
         # Old charges which never ended, so are no longer paged back to
-        self._stale_open_ids: Set[int | None] = set()
+        self._stale_open_ids: set[int | None] = set()
         self._full_history_at: datetime | None = None
         # Set by each successful poll, until absences have been counted for it
         self.uncounted_response = False
@@ -145,7 +146,7 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
         self._blocked_until: datetime | None = None
         self._newest_charge_id: int | None = None  # From any location, to page back to
         # When each pod, by id, was last sent a command
-        self.command_sent_at: Dict[int | None, datetime] = {}
+        self.command_sent_at: dict[int | None, datetime] = {}
         # Tasks currently running a post-command refresh
         self._command_check_tasks: set[asyncio.Task[Any]] = set()
 
@@ -157,7 +158,7 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
             update_interval=scan_interval,
         )
 
-    async def _async_update_data(self) -> List[Pod]:
+    async def _async_update_data(self) -> list[Pod]:
         """Update data via library."""
         if self._blocked_until is not None and dt_util.utcnow() < self._blocked_until:
             return self.data
@@ -166,7 +167,7 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
             _LOGGER.debug("Updating pods and charges")
             task = asyncio.current_task()
             is_command_check = task is not None and task in self._command_check_tasks
-            new_pods: List[Pod] = []
+            new_pods: list[Pod] = []
             self.pod_dict = None
 
             # Pod Point block accounts which send too many requests, so with recent data
@@ -187,15 +188,14 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
                 len(self.pods),
             )
 
-            # Group Pods by ID so that we can organise our charges into the pods
-            # they were performed on
-            new_pods_by_id = self.__group_pods_by_unit_id(pods=new_pods)
+            # Key internal maps by pod.id; charge matching uses pod.unit_id separately
+            new_pods_by_id = self.__group_pods_by_id(pods=new_pods)
 
             new_pods, new_pods_by_id = await self.__async_group_pods(
                 new_pods, new_pods_by_id
             )
 
-            new_pods_by_id = self.__group_pods_by_unit_id(pods=new_pods)
+            new_pods_by_id = self.__group_pods_by_id(pods=new_pods)
 
             # Some things change rarely, so are only fetched every few refreshes
             if not quick:
@@ -222,13 +222,19 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
                 new_pods_by_id, slow_poll, quick, after_command
             )
 
+            pods = list(new_pods_by_id.values())
+            pods_by_unit_id: dict[int | None, Pod] = {
+                pod.unit_id: pod for pod in pods if pod.unit_id is not None
+            }
+            self.pod_dict = pods_by_unit_id
+
             # Determine if we should fetch for all charges, or just the most recent for a user.
             should_fetch_all_charges = self.__should_fetch_all_charges(
                 new_pods=new_pods
             )
 
             # Fetch a list of new charges
-            charge_result: Tuple[List[Charge], bool, int | None] | None
+            charge_result: tuple[list[Charge], bool, int | None] | None
             if quick:
                 charge_result = ([], False, self._newest_charge_id)
             else:
@@ -237,7 +243,7 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
                     "charges",
                     None,
                     self.__fetch_home_charges(
-                        set(new_pods_by_id), all_charges=should_fetch_all_charges
+                        set(pods_by_unit_id), all_charges=should_fetch_all_charges
                     ),
                     required=not self._charges_fetched,
                 )
@@ -249,14 +255,14 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[List[Pod]]):
 
             # We will filter out any of the new charges from the existing list. This will
             # ensure any overlap is not duplicated.
-            new_charge_ids: Set[int | None] = set([charge.id for charge in new_charges])
+            new_charge_ids: set[int | None] = {charge.id for charge in new_charges}
             # A full history replaces what we had, so removed charges are dropped
             previous_charges = [] if is_full_history else self.home_charges
-            combined_home_charges: List[Charge] = new_charges + [
+            combined_home_charges: list[Charge] = new_charges + [
                 charge for charge in previous_charges if charge.id not in new_charge_ids
             ]
             # A charge created while we were paging can be returned twice
-            seen_ids: Set[int] = set()
+            seen_ids: set[int] = set()
             combined_home_charges = [
                 charge
                 for charge in combined_home_charges
@@ -278,14 +284,12 @@ Updated Charges: %s\nCombined Charges: %s",
 
             # Create a dictionary so that we can track the last charge for each
             # pod, used o calculate the cost of the last charge
-            last_completed_charges_dict: Dict[int | None, Charge | None] = {}
-            for key in new_pods_by_id:
-                last_completed_charges_dict[key] = None
+            last_completed_charges_dict: dict[int | None, Charge | None] = {}
 
             unmatched_charge_count = 0
             for charge in combined_home_charges:
                 unit_id = charge.pod.id
-                pod = new_pods_by_id.get(unit_id, None)
+                pod = pods_by_unit_id.get(unit_id)
 
                 if pod is None:
                     unmatched_charge_count += 1
@@ -307,19 +311,19 @@ Updated Charges: %s\nCombined Charges: %s",
                     # If either there is no 'last charge' for this pod, or this charge
                     # is more recent than the last one we found, set the last charge
                     # cost and update our dictionary
-                    previous = last_completed_charges_dict.get(pod.unit_id, None)
+                    previous = last_completed_charges_dict.get(pod.id)
                     if (
                         previous is None
                         or previous.ends_at is None
                         or charge.ends_at > previous.ends_at
                     ):
-                        last_completed_charges_dict[pod.unit_id] = charge
+                        last_completed_charges_dict[pod.id] = charge
                         pod.last_charge_cost = charge.energy_cost
                 elif len(pod.charges) == 1:
                     # Only the latest charge can be current, older open ones are stale
                     pod.current_kwh = charge.kwh_used or 0.0
 
-            self.__set_pods(list(new_pods_by_id.values()))
+            self.__set_pods(pods)
             # Only move on once the refresh has succeeded, so nothing is skipped
             self._newest_charge_id = newest_charge_id
             self.unmatched_charge_count = unmatched_charge_count
@@ -366,7 +370,7 @@ Updated Charges: %s\nCombined Charges: %s",
             # Before the first success, Home Assistant retries setup sooner anyway
             retry_after = getattr(exception, "retry_after", None)
             if (
-                cast(List[Pod] | None, self.data) is not None
+                cast(list[Pod] | None, self.data) is not None
                 and retry_after is not None
                 and self.update_interval is not None
                 and retry_after <= self.update_interval.total_seconds()
@@ -391,7 +395,7 @@ Updated Charges: %s\nCombined Charges: %s",
                 translation_placeholders={"reason": failure_reason(exception)},
             ) from exception
 
-        except Exception as exception:
+        except Exception as exception:  # noqa: BLE001
             # Without the message, which can hold personal details
             _LOGGER.debug(
                 "Unexpected error from Pod Point (%s)\n%s",
@@ -436,7 +440,7 @@ Updated Charges: %s\nCombined Charges: %s",
         if self._blocked_since is None:
             self._blocked_since = now
 
-        if cast(List[Pod] | None, self.data) is None or not self.last_update_success:
+        if cast(list[Pod] | None, self.data) is None or not self.last_update_success:
             return False
 
         if now - self._blocked_since > BLOCK_LIMIT:
@@ -493,7 +497,7 @@ Updated Charges: %s\nCombined Charges: %s",
         self.__cancel_boundary_update()
         await super().async_shutdown()
 
-    async def async_send_command[_T](self, command: Awaitable[_T]) -> _T:
+    async def async_send_command[T](self, command: Awaitable[T]) -> T:
         """Await a command sent to Pod Point, raising errors suitable for the user."""
         # Sending it anyway could make Pod Point block us for longer
         if self._blocked_until is not None and dt_util.utcnow() < self._blocked_until:
@@ -505,7 +509,7 @@ Updated Charges: %s\nCombined Charges: %s",
             return await command
         except asyncio.CancelledError:
             # The script was stopped. The change may still have been made, so check
-            if not self.hass.is_stopping:
+            if not self.hass.is_stopping and not self._shutdown_requested:
                 self.hass.async_create_task(self.async_request_refresh())
             raise
         except (AuthError, SessionError) as exception:
@@ -563,8 +567,20 @@ Updated Charges: %s\nCombined Charges: %s",
 
     async def async_command_sent(self, pod: Pod) -> None:
         """Show the pod as pending until it next reports in, and check on it."""
-        self.command_sent_at[pod.id] = datetime.now(timezone.utc)
+        self.command_sent_at[pod.id] = dt_util.utcnow()
         await self.__async_uncancelled(self.__async_check_command())
+
+    async def async_finish_command(
+        self, pod: Pod, accepted: bool, rejection_key: str
+    ) -> None:
+        """Refresh after a command, and raise if Pod Point rejected it."""
+        # Refresh even if unconfirmed, as the change may still have been made
+        await self.async_command_sent(pod)
+
+        if not accepted:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key=rejection_key
+            )
 
     async def __async_check_command(self) -> None:
         # Straight away, as Home Assistant skips the next command of a script without an
@@ -585,13 +601,13 @@ Updated Charges: %s\nCombined Charges: %s",
         """
         await asyncio.shield(self.hass.async_create_task(refresh))
 
-    async def __async_optional[_T](
+    async def __async_optional[T](
         self,
         what: str,
         pod: Pod | None,
-        request: Awaitable[_T],
+        request: Awaitable[T],
         required: bool = False,
-    ) -> Tuple[bool, _T | None]:
+    ) -> tuple[bool, T | None]:
         """Await a request which the poll can do without, saying if it succeeded.
 
         Authentication errors, and being told to stop, still fail the poll. So does any
@@ -602,7 +618,7 @@ Updated Charges: %s\nCombined Charges: %s",
             result = await request
         except (AuthError, SessionError):
             raise
-        except APIError as exception:
+        except (APIError, aiohttp.ClientError, TimeoutError) as exception:
             if required or _is_blocked(exception):
                 raise
             if key not in self._failing_requests:
@@ -619,27 +635,19 @@ Updated Charges: %s\nCombined Charges: %s",
             _LOGGER.info("Fetching %s from Pod Point recovered", what)
         return (True, result)
 
-    def __group_pods_by_unit_id(
-        self, pods: List[Pod] | None = None
-    ) -> Dict[int | None, Pod]:
-        """Given a list of pods, will return a dictionary { pod.unit_id: pod, *** }.
-        If no pods are passed, will perfom on self.pods"""
-        pod_dict: Dict[int | None, Pod] = {}
-
+    def __group_pods_by_id(
+        self, pods: list[Pod] | None = None
+    ) -> dict[int | None, Pod]:
+        """Return pods keyed by their pod id."""
         if pods is None:
             pods = self.pods
+        return {pod.id: pod for pod in pods}
 
-        for pod in pods:
-            pod_dict[pod.unit_id] = pod
-
-        self.pod_dict = pod_dict
-        return self.pod_dict
-
-    def __set_pods(self, present_pods: List[Pod]) -> None:
+    def __set_pods(self, present_pods: list[Pod]) -> None:
         """Store the refreshed pods, keeping any missing ones in their place."""
         self.pods_unconfirmed = False
         present = {pod.id: pod for pod in present_pods}
-        if cast(List[Pod] | None, self.data) is None:
+        if cast(list[Pod] | None, self.data) is None:
             self.pods = present_pods
         else:
             # Entities refer to pods by position, so the order must not change
@@ -648,7 +656,7 @@ Updated Charges: %s\nCombined Charges: %s",
         self.missing_pod_ids = {pod.id for pod in self.pods} - set(present)
 
     @property
-    def charge_counts(self) -> Dict[str, int]:
+    def charge_counts(self) -> dict[str, int]:
         """How many charges there are, to help explain any which are not counted."""
         return {
             "fetched": len(self._fetched_charges),
@@ -657,19 +665,19 @@ Updated Charges: %s\nCombined Charges: %s",
         }
 
     @property
-    def present_pods(self) -> List[Pod]:
+    def present_pods(self) -> list[Pod]:
         """The pods which were in the last successful response."""
         return [pod for pod in self.data or [] if pod.id not in self.missing_pod_ids]
 
     async def __fetch_home_charges(
-        self, unit_ids: Set[int | None], all_charges: bool = True
-    ) -> Tuple[List[Charge], bool, int | None]:
+        self, unit_ids: set[int | None], all_charges: bool = True
+    ) -> tuple[list[Charge], bool, int | None]:
         """Fetch either all charges for a user, or progressively paginate until you have the latest
         set of charges. Filtered to only include 'home' charges.
 
         Also returns whether the list is the complete history, and the newest charge id.
         """
-        charges: List[Charge] = []
+        charges: list[Charge] = []
 
         # With no known charge to page back to, we have to fetch everything
         if self._newest_charge_id is None:
@@ -678,7 +686,7 @@ Updated Charges: %s\nCombined Charges: %s",
         # Fetch charges until we reach the newest one we have seen, and any which were
         # still in progress, to reduce load on the Pod Point servers
         # An open charge which is not the latest for its pod is stale, and ignored
-        latest_by_pod: Dict[int | None, Charge] = {}
+        latest_by_pod: dict[int | None, Charge] = {}
         for charge in self.home_charges:
             latest_by_pod.setdefault(charge.pod.id, charge)
         open_ids = {
@@ -689,7 +697,7 @@ Updated Charges: %s\nCombined Charges: %s",
         wanted_ids = {self._newest_charge_id} | (open_ids - self._stale_open_ids)
 
         # One taken to be stuck may only be a long charge, so check on it once a day
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         if open_ids & self._stale_open_ids and (
             self._full_history_at is None
             or now - self._full_history_at >= timedelta(days=1)
@@ -719,9 +727,13 @@ Updated Charges: %s\nCombined Charges: %s",
             page += 1
 
         if all_charges:
-            charges = await self.api.async_get_all_charges(
-                perpage=self.charges_perpage_all
-            )
+            charges = [
+                charge
+                for charge in await self.api.async_get_all_charges(
+                    perpage=self.charges_perpage_all
+                )
+                if charge.id is not None
+            ]
 
         # As with the home charges, an empty response does not replace what we have
         if all_charges and charges:
@@ -745,7 +757,7 @@ Updated Charges: %s\nCombined Charges: %s",
 
         # As below, an empty response does not replace what we have
         if charges:
-            merged: Dict[int, Charge] = {}
+            merged: dict[int, Charge] = {}
             for charge in charges + ([] if all_charges else self.recent_charges):
                 if charge.id is not None:
                     merged.setdefault(charge.id, charge)
@@ -757,7 +769,7 @@ Updated Charges: %s\nCombined Charges: %s",
             if charge.id is not None
         )
 
-        home_charges: List[Charge] = list(
+        home_charges: list[Charge] = list(
             filter(lambda charge: charge.location.home is True, charges)
         )
 
@@ -770,18 +782,18 @@ Updated Charges: %s\nCombined Charges: %s",
         # An empty response is not trusted to replace the history we already have
         return (home_charges, all_charges and len(charges) > 0, newest_charge_id)
 
-    def __should_fetch_all_charges(self, new_pods: List[Pod]) -> bool:
+    def __should_fetch_all_charges(self, new_pods: list[Pod]) -> bool:
         """Given a list of new pods, should we query for all charges on a users account,
         or just the most recent"""
         # A pod which is temporarily missing does not need the history again
         return not {pod.id for pod in new_pods} <= {pod.id for pod in self.pods}
 
-    def __combine_pods(self, new_pods_by_id: Dict[int | None, Pod]) -> List[Pod]:
+    def __combine_pods(self, new_pods_by_id: dict[int | None, Pod]) -> list[Pod]:
         """Given a new set of pods, combine them with the existing pod data to create a new list"""
-        new_pods: List[Pod] = []
+        new_pods: list[Pod] = []
 
         for previous_pod in self.pods:
-            new_pod = new_pods_by_id.get(previous_pod.unit_id)
+            new_pod = new_pods_by_id.get(previous_pod.id)
             if new_pod is None:  # Temporarily missing
                 continue
             new_pod.price = previous_pod.price
@@ -793,7 +805,7 @@ Updated Charges: %s\nCombined Charges: %s",
 
         return new_pods
 
-    def __pods_need_reload(self, new_pods: List[Pod]) -> bool:
+    def __pods_need_reload(self, new_pods: list[Pod]) -> bool:
         """Is there a pod without entities, or nothing at all where there were pods?"""
         known = {pod.id for pod in self.pods} - self.forgotten_pod_ids
         return bool(self.pods and not new_pods) or any(
@@ -809,7 +821,7 @@ Updated Charges: %s\nCombined Charges: %s",
 
         if firmware.update_available:
             # Home Assistant removes the issue along with the config entry
-            entry_kwargs: Dict[str, Any] = {}
+            entry_kwargs: dict[str, Any] = {}
             if ISSUES_HAVE_CONFIG_ENTRY and self.config_entry is not None:
                 entry_kwargs["config_entry_id"] = self.config_entry.entry_id
 
@@ -828,22 +840,21 @@ Updated Charges: %s\nCombined Charges: %s",
         else:
             ir.async_delete_issue(hass, DOMAIN, f"firmware_update_{pod.ppid}")
 
-    async def __async_update_pods(self) -> List[Pod]:
+    async def __async_update_pods(self) -> list[Pod]:
         # Should we get a limited set of data (subsiquent refreshes)
         if len(self.pods) > 0:
             _LOGGER.debug("Existing pods found, performing a limited data pull")
             return await self.api.async_get_all_pods(includes=LIMITED_POD_INCLUDES)
-        else:
-            _LOGGER.debug("No existing pods found, performing a full data pull")
-            return await self.api.async_get_all_pods()
+        _LOGGER.debug("No existing pods found, performing a full data pull")
+        return await self.api.async_get_all_pods()
 
     async def __async_group_pods(
-        self, new_pods: List[Pod], new_pods_by_id: Dict[int | None, Pod]
-    ) -> Tuple[List[Pod], Dict[int | None, Pod]]:
+        self, new_pods: list[Pod], new_pods_by_id: dict[int | None, Pod]
+    ) -> tuple[list[Pod], dict[int | None, Pod]]:
         # Attempt to update our new pods with additional data from the existing pods.
         # This allows us to query less data each refresh, kinder on the Pod Point APIs.
         if (
-            cast(List[Pod] | None, self.data) is None
+            cast(list[Pod] | None, self.data) is None
         ):  # First run, we already have the full data
             return (new_pods, new_pods_by_id)
 
@@ -851,7 +862,11 @@ Updated Charges: %s\nCombined Charges: %s",
             # Entities refer to pods by position, so they must be recreated. Keep the
             # existing data in place until the reload has happened. An empty list is
             # not reloaded, as there would be nothing to create entities from.
-            if new_pods and self.config_entry is not None:
+            if (
+                new_pods
+                and self.config_entry is not None
+                and not self._shutdown_requested
+            ):
                 # The reload's first refresh may differ, so start counting again
                 self.absences.clear()
                 self.hass.config_entries.async_schedule_reload(
@@ -865,13 +880,13 @@ Updated Charges: %s\nCombined Charges: %s",
         # Created an updated list of pods combining old and new data
         _LOGGER.debug("Combining new and old pods")
         new_pods = self.__combine_pods(new_pods_by_id=new_pods_by_id)
-        new_pods_by_id = self.__group_pods_by_unit_id(pods=new_pods)
+        new_pods_by_id = self.__group_pods_by_id(pods=new_pods)
 
         return (new_pods, new_pods_by_id)
 
     async def __async_refresh_firmware(
-        self, new_pods: List[Pod], new_pods_by_id: Dict[int | None, Pod]
-    ) -> Dict[int | None, Pod]:
+        self, new_pods: list[Pod], new_pods_by_id: dict[int | None, Pod]
+    ) -> dict[int | None, Pod]:
         _LOGGER.debug("=== FIRMWARE STATUS UPDATE ===")
 
         for pod in new_pods:
@@ -892,17 +907,17 @@ Updated Charges: %s\nCombined Charges: %s",
 
                     # Populate the firmware of the pod
                     pod.firmware = firmware
-                    new_pods_by_id[pod.unit_id] = pod
+                    new_pods_by_id[pod.id] = pod
 
         return new_pods_by_id
 
     async def __async_update_pod_connection_status(
         self,
-        new_pods_by_id: Dict[int | None, Pod],
+        new_pods_by_id: dict[int | None, Pod],
         slow_poll: bool,
         quick: bool,
         after_command: bool,
-    ) -> Dict[int | None, Pod]:
+    ) -> dict[int | None, Pod]:
         _LOGGER.debug("=== POD CONNECTION STATUS UPDATE ===")
 
         previous_pods = {pod.id: pod for pod in self.pods}
@@ -942,6 +957,7 @@ Updated Charges: %s\nCombined Charges: %s",
                 previous is not None
                 and previous.is_pod_home != pod.is_pod_home
                 and self.config_entry is not None
+                and not self._shutdown_requested
             ):
                 self.hass.config_entries.async_schedule_reload(
                     self.config_entry.entry_id
@@ -974,7 +990,7 @@ Updated Charges: %s\nCombined Charges: %s",
             # Ready for the schedule sensors
             await async_load_time_zone(pod)
 
-            new_pods_by_id[pod.unit_id] = pod
+            new_pods_by_id[pod.id] = pod
 
         return new_pods_by_id
 
@@ -1018,5 +1034,7 @@ Updated Charges: %s\nCombined Charges: %s",
                 self._not_pod_home.add(pod.id)
 
         pod.smart_charging_status = status
-        if status is None:
+        if status is None and (
+            smart_charging is None or smart_charging.vehicles is None
+        ):
             pod.vehicle = None

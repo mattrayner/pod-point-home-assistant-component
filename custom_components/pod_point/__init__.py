@@ -5,19 +5,16 @@ For more details about this integration, please refer to
 https://github.com/mattrayner/pod-point-home-assistant-component
 """
 
-from datetime import timedelta
 import logging
+from datetime import timedelta
 from pathlib import Path
-from typing import Dict, List
 
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import (
-    config_validation as cv,
-    device_registry as dr,
-    issue_registry as ir,
-)
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 from podpointclient.client import PodPointClient
@@ -87,7 +84,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: PodPointConfigEntry) -> 
         nonlocal refresh_token
         # A reauthentication flow may already have replaced the credentials or token
         if (
-            entry.data.get(CONF_REFRESH_TOKEN) == refresh_token
+            hass.config_entries.async_get_entry(entry.entry_id) is entry
+            and entry.data.get(CONF_REFRESH_TOKEN) == refresh_token
             and entry.data[CONF_EMAIL] == email
             and entry.data[CONF_PASSWORD] == password
         ):
@@ -156,7 +154,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: PodPointConfigEntry) -> 
     return True
 
 
-def _is_current_device(device: dr.DeviceEntry, pods: List[Pod]) -> bool:
+def _is_current_device(device: dr.DeviceEntry, pods: list[Pod]) -> bool:
     """Does this device belong to one of these pods?"""
     # The name is always the PPID. The identifier is the firmware serial number,
     # which may be missing if the firmware could not be fetched this time.
@@ -202,7 +200,7 @@ def _async_remove_stale_devices(
     ]
     # Missing pods are counted too, as they may not have a device
     missing = [f"pod_{pod_id}" for pod_id in coordinator.missing_pod_ids]
-    counts: Dict[str, int] = {
+    counts: dict[str, int] = {
         key: coordinator.absences.get(key, 0) + 1
         for key in [device.id for device in stale] + missing
     }
@@ -218,9 +216,13 @@ def _async_remove_stale_devices(
     # Its device may have been deleted by hand already
     removed = {device.name for device in stale}
     for pod in coordinator.data:
-        if counts.get(f"pod_{pod.id}", 0) >= STALE_REFRESHES:
-            if pod.ppid not in removed and pod.id not in coordinator.forgotten_pod_ids:
-                _async_pod_removed(hass, entry, pod.ppid)
+        if (
+            counts.get(f"pod_{pod.id}", 0) >= STALE_REFRESHES
+            and pod.ppid
+            and pod.ppid not in removed
+            and pod.id not in coordinator.forgotten_pod_ids
+        ):
+            _async_pod_removed(hass, entry, pod.ppid)
 
     # Reload to drop the pod and its entities
     if any(counts[key] >= STALE_REFRESHES for key in missing):
@@ -229,7 +231,7 @@ def _async_remove_stale_devices(
 
 def _other_loaded_entries(
     hass: HomeAssistant, entry: PodPointConfigEntry
-) -> List[PodPointConfigEntry]:
+) -> list[PodPointConfigEntry]:
     return [
         other
         for other in hass.config_entries.async_entries(DOMAIN)

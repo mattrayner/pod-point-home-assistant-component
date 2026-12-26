@@ -1,18 +1,18 @@
 """Services for the Pod Point integration."""
 
-from decimal import Decimal, InvalidOperation
 import logging
 import math
-from typing import Any, List
+from decimal import Decimal, InvalidOperation
+from typing import Any
 
+import homeassistant.helpers.config_validation as cv
+import voluptuous as vol
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
-import homeassistant.helpers.config_validation as cv
 from podpointclient.client import PodPointClient
 from podpointclient.pod import Pod
-import voluptuous as vol
 
 from .const import (
     ATTR_CONFIG_ENTRY_ID,
@@ -187,12 +187,12 @@ def get_target_pod(
     device_id: str | None,
 ) -> Pod:
     """Get the pod to command, which must have been in the latest response."""
-    pods: List[Pod] = coordinator.pods
+    pods: list[Pod] = coordinator.pods
 
     if device_id is not None:
         device = dr.async_get(hass).async_get(device_id)
         assert device is not None
-        matched: List[Pod] = []
+        matched: list[Pod] = []
         for pod in pods:
             if not pod.ppid:
                 continue
@@ -222,7 +222,7 @@ def get_target_pod(
 async def handle_charge_now(
     hass: HomeAssistant, coordinator: PodPointDataUpdateCoordinator, call: ServiceCall
 ) -> None:
-    """Handle the call for the add_product service."""
+    """Handle the call for the charge_now service."""
     api: PodPointClient = coordinator.api
     pod = get_target_pod(hass, coordinator, call.data.get(ATTR_DEVICE_ID))
 
@@ -258,7 +258,7 @@ async def handle_charge_now(
 async def handle_stop_charge_now(
     hass: HomeAssistant, coordinator: PodPointDataUpdateCoordinator, call: ServiceCall
 ) -> None:
-    """Handle the call for the add_product service."""
+    """Handle the call for the stop_charge_now service."""
     api: PodPointClient = coordinator.api
     pod = get_target_pod(hass, coordinator, call.data.get(ATTR_DEVICE_ID))
 

@@ -4,8 +4,6 @@ import copy
 from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
-from homeassistant import config_entries
-from homeassistant.data_entry_flow import InvalidData
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.update_coordinator import UpdateFailed
@@ -487,7 +485,7 @@ async def test_current_energy_from_latest_charge(
 
 async def test_no_personal_data_in_attributes(hass, bypass_get_data):
     """No entity exposes account details or the home's location"""
-    entry = await set_up(hass)
+    await set_up(hass)
 
     personal = {
         "uuid",

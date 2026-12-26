@@ -470,3 +470,40 @@ async def test_refresh_token_persisted_across_setup_reauth_reconfigure(
         )
     assert reconf["reason"] == "reconfigure_successful"
     assert dict(entry.data) == expected
+
+
+async def test_reauth_on_loaded_entry_logs_no_update_listener_warning(hass, caplog):
+    """Reauthenticating a loaded entry with an update listener logs no report_usage warning."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={**MOCK_CONFIG, CONF_REFRESH_TOKEN: "old-token"},
+        unique_id=MOCK_CONFIG[CONF_EMAIL],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    entry.add_update_listener(AsyncMock())
+    await hass.async_block_till_done()
+
+    client = MagicMock()
+    client.email = MOCK_CONFIG[CONF_EMAIL]
+    client.password = "new-password"
+    client.auth.refresh_token = "fresh-token"
+    client.async_credentials_verified = AsyncMock(return_value=True)
+
+    caplog.clear()
+    with patch(
+        "custom_components.pod_point.config_flow.PodPointClient",
+        return_value=client,
+    ):
+        entry.async_start_reauth(hass)
+        await hass.async_block_till_done()
+        reauth = hass.config_entries.flow.async_progress()[0]
+        reauth = await hass.config_entries.flow.async_configure(reauth["flow_id"], {})
+        reauth = await hass.config_entries.flow.async_configure(
+            reauth["flow_id"],
+            {CONF_EMAIL: client.email, CONF_PASSWORD: client.password},
+        )
+        await hass.async_block_till_done()
+
+    assert reauth["reason"] == "reauth_successful"
+    assert "update listener" not in caplog.text

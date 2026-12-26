@@ -5,17 +5,14 @@ identifier at all, leaving several devices per pod or one shared by all pods.
 Each pod is brought back to a single device, which is named after its PPID.
 """
 
-from collections import Counter
 import logging
-from typing import Dict, List, Set
+from collections import Counter
 
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import (
-    area_registry as ar,
-    device_registry as dr,
-    entity_registry as er,
-    label_registry as lr,
-)
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import label_registry as lr
 from podpointclient.pod import Pod
 
 from .const import DOMAIN, NAME
@@ -24,7 +21,7 @@ from .coordinator import PodPointConfigEntry
 _LOGGER: logging.Logger = logging.getLogger(__name__)
 
 
-def _identifiers(device: dr.DeviceEntry) -> Set[str | None]:
+def _identifiers(device: dr.DeviceEntry) -> set[str | None]:
     """Our identifiers for a device. Older releases could store None."""
     return {identifier for domain, identifier in device.identifiers if domain == DOMAIN}
 
@@ -56,7 +53,7 @@ def _is_pod_entity(entity: er.RegistryEntry, pod: Pod) -> bool:
     )
 
 
-def _serial_numbers(pods: List[Pod]) -> Dict[str, str]:
+def _serial_numbers(pods: list[Pod]) -> dict[str, str]:
     """PPID to serial number, for the serial numbers which identify one pod."""
     ppids = {pod.ppid for pod in pods if pod.ppid}
     serials = {
@@ -72,7 +69,7 @@ def _serial_numbers(pods: List[Pod]) -> Dict[str, str]:
     }
 
 
-def _registered_identifiers(device: dr.DeviceEntry, ppid: str) -> List[str]:
+def _registered_identifiers(device: dr.DeviceEntry, ppid: str) -> list[str]:
     """Non-null identifiers on a device, preferring non-PPID identifiers over PPID."""
     return sorted(
         (identifier for identifier in _identifiers(device) if identifier is not None),
@@ -84,7 +81,7 @@ def _keep_existing_identifier(
     device_registry: dr.DeviceRegistry,
     kept: dr.DeviceEntry,
     ppid: str,
-    targets: Dict[str, str],
+    targets: dict[str, str],
 ) -> None:
     """Keep a device's current identifier when another entry owns the target."""
     if kept.name != ppid:
@@ -95,8 +92,8 @@ def _keep_existing_identifier(
 
 @callback
 def async_migrate_devices(
-    hass: HomeAssistant, entry: PodPointConfigEntry, pods: List[Pod]
-) -> Dict[str, str]:
+    hass: HomeAssistant, entry: PodPointConfigEntry, pods: list[Pod]
+) -> dict[str, str]:
     """Leave one device per pod, and return the identifier to use for each PPID.
 
     A pod's serial number is used when known. Otherwise the identifier already
@@ -134,7 +131,7 @@ def async_migrate_devices(
     }
 
     # Which pod each device belongs to: by serial number, then PPID, then name
-    claimed: Dict[str, str] = {}
+    claimed: dict[str, str] = {}
     for device in devices:
         identifiers = _identifiers(device)
         ppid = next(
@@ -163,9 +160,9 @@ def async_migrate_devices(
                 ):
                     claimed[device.id] = ppid
 
-    keepers: Dict[str, str] = {}
-    targets: Dict[str, str] = {}
-    leftovers: List[str] = []
+    keepers: dict[str, str] = {}
+    targets: dict[str, str] = {}
+    leftovers: list[str] = []
     for ppid in current:
         serial = serials.get(ppid)
         candidates = sorted(
@@ -272,9 +269,9 @@ def async_migrate_devices(
 def _async_carry_over(
     device_registry: dr.DeviceRegistry,
     keeper: dr.DeviceEntry,
-    duplicates: List[dr.DeviceEntry],
-    shared: List[dr.DeviceEntry],
-    entities: Dict[str, List[er.RegistryEntry]],
+    duplicates: list[dr.DeviceEntry],
+    shared: list[dr.DeviceEntry],
+    entities: dict[str, list[er.RegistryEntry]],
 ) -> None:
     """Copy the user's settings to a device which does not have them."""
     donors = duplicates + shared
@@ -288,7 +285,7 @@ def _async_carry_over(
             return device.area_id
         return None
 
-    def valid_labels(device: dr.DeviceEntry) -> Set[str]:
+    def valid_labels(device: dr.DeviceEntry) -> set[str]:
         return {
             label for label in device.labels if label_registry.async_get_label(label)
         }
@@ -313,7 +310,7 @@ def _async_carry_over(
     ):
         disabled_by = disabled_by or dr.DeviceEntryDisabler.USER
 
-    if not donors and (
+    if (
         area_id == keeper.area_id
         and name_by_user == keeper.name_by_user
         and labels == keeper.labels

@@ -1,25 +1,23 @@
 """Test pod_point binary sensors."""
 
-from typing import List, Union
-from unittest.mock import Mock, call, patch
+from typing import List
+from unittest.mock import Mock
 
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
     BinarySensorEntity,
 )
 from homeassistant.helpers.entity import EntityCategory
-from podpointclient.connectivity_status import ConnectivityStatus, Evse
+from podpointclient.connectivity_status import ConnectivityStatus
 import pytest
 from .ha import MockConfigEntry
 
-from custom_components.pod_point import async_setup_entry
 from custom_components.pod_point.binary_sensor import (
     PodPointCableConnectionSensor,
     PodPointCloudConnectionSensor,
     async_setup_entry,
 )
 from custom_components.pod_point.const import (
-    ATTR_CONNECTION_STATE_ONLINE,
     ATTR_STATE,
     DOMAIN,
 )
@@ -42,10 +40,9 @@ async def setup_sensors(hass) -> List[BinarySensorEntity]:
 
     await async_setup_entry(hass, config_entry, mock)
 
-    print(mock.call_args_list)
-    sensors: List[
-        Union(PodPointCableConnectionSensor, PodPointCloudConnectionSensor)
-    ] = mock.call_args_list[0][0][0]
+    sensors: list[PodPointCableConnectionSensor | PodPointCloudConnectionSensor] = (
+        mock.call_args_list[0][0][0]
+    )
 
     return (config_entry, sensors)
 

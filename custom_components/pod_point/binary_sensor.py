@@ -12,7 +12,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from podpointclient.pod import Pod
 
-from .const import ATTR_CONNECTION_STATE_ONLINE, ATTR_STATE, ATTRIBUTION, DOMAIN
+from .const import ATTR_CONNECTION_STATE_ONLINE
 from .coordinator import PodPointConfigEntry, PodPointDataUpdateCoordinator
 from .entity import PodPointEntity
 
@@ -35,17 +35,9 @@ async def async_setup_entry(
 
     sensors: list[BinarySensorEntity] = []
     for i in range(len(coordinator.data)):
-        cable_sensor = PodPointCableConnectionSensor(coordinator, entry, i)
-        cable_sensor.pod_id = i
-        sensors.append(cable_sensor)
-
-        cloud_sensor = PodPointCloudConnectionSensor(coordinator, entry, i)
-        cloud_sensor.pod_id = i
-        sensors.append(cloud_sensor)
-
-        availability_sensor = PodPointChargingAvailableSensor(coordinator, entry, i)
-        availability_sensor.pod_id = i
-        sensors.append(availability_sensor)
+        sensors.append(PodPointCableConnectionSensor(coordinator, entry, i))
+        sensors.append(PodPointCloudConnectionSensor(coordinator, entry, i))
+        sensors.append(PodPointChargingAvailableSensor(coordinator, entry, i))
 
     async_add_devices(sensors)
 

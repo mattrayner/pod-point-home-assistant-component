@@ -1,4 +1,4 @@
-"""Support for Pod Point sensors."""
+"""Support for Pod Point firmware updates."""
 
 from __future__ import annotations
 
@@ -10,9 +10,7 @@ from homeassistant.components.update import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from podpointclient.pod import Pod
 
-from .const import DOMAIN
 from .coordinator import PodPointConfigEntry, PodPointDataUpdateCoordinator
 from .entity import PodPointEntity
 
@@ -35,10 +33,11 @@ async def async_setup_entry(
     if coordinator.online is False:
         return
 
-    for i in range(len(coordinator.data)):
-        async_add_entities(
-            [PodUpdateEntity(coordinator, UPDATE_ENTITY_TYPES, entry, i)]
-        )
+    entities = [
+        PodUpdateEntity(coordinator, UPDATE_ENTITY_TYPES, entry, i)
+        for i in range(len(coordinator.data))
+    ]
+    async_add_entities(entities)
 
 
 class PodUpdateEntity(PodPointEntity, UpdateEntity):
@@ -59,9 +58,6 @@ class PodUpdateEntity(PodPointEntity, UpdateEntity):
     ) -> None:
         """Initialize the sensor."""
         super().__init__(coordinator, config_entry, idx)
-        self.coordinator = coordinator
-        self.pod_id = idx
-        self.config_entry = config_entry
         self.entity_description = description
 
     @property
@@ -102,10 +98,6 @@ class PodUpdateEntity(PodPointEntity, UpdateEntity):
     def release_summary(self) -> str | None:
         """Summary of the release, if an update is available."""
         return "A new firmware release is available." if self.has_update else None
-
-    @property
-    def pod(self) -> Pod:
-        return self.coordinator.data[self.pod_id]
 
     def release_notes(self) -> str | None:
         """Return full release notes."""

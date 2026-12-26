@@ -1,6 +1,6 @@
 """Diagnostics support for Pod Point."""
 
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
@@ -15,7 +15,7 @@ from .coordinator import PodPointConfigEntry
 TO_REDACT = {CONF_EMAIL, CONF_PASSWORD, CONF_REFRESH_TOKEN}
 
 
-def _schedule_diagnostics(schedules: List[Schedule]) -> List[Dict[str, Any]]:
+def _schedule_diagnostics(schedules: list[Schedule]) -> list[dict[str, Any]]:
     """Describe schedules without their identifiers."""
     return [
         {
@@ -29,9 +29,9 @@ def _schedule_diagnostics(schedules: List[Schedule]) -> List[Dict[str, Any]]:
     ]
 
 
-def _charge_diagnostics(charge: Charge, pods: List[Pod]) -> Dict[str, Any]:
+def _charge_diagnostics(charge: Charge, pods: list[Pod]) -> dict[str, Any]:
     """Describe a charge, without ids or its address, to explain missing energy."""
-    location: Optional[Charge.Location] = charge.location
+    location: Charge.Location | None = charge.location
     return {
         "starts_at": charge.starts_at,
         "ends_at": charge.ends_at,
@@ -47,12 +47,16 @@ def _charge_diagnostics(charge: Charge, pods: List[Pod]) -> Dict[str, Any]:
 
 
 def _energy_offer_diagnostics(
-    status: Optional[ConnectivityStatus],
-) -> Optional[Dict[str, Any]]:
+    status: ConnectivityStatus | None,
+) -> dict[str, Any] | None:
     """Describe the charger's energy offer from the first EVSE, if any."""
     evse = status.evses[0] if status and status.evses else None
-    offer: Optional[Evse.EnergyOfferStatus] = evse.energy_offer_status if evse else None
-    if offer is None:
+    offer: Evse.EnergyOfferStatus | None = evse.energy_offer_status if evse else None
+    if offer is None or (
+        offer.is_offering_energy is None
+        and offer.reason is None
+        and offer.until is None
+    ):
         return None
     return {
         "offering_energy": offer.is_offering_energy,
@@ -61,7 +65,7 @@ def _energy_offer_diagnostics(
     }
 
 
-def _pod_diagnostics(pod: Pod) -> Dict[str, Any]:
+def _pod_diagnostics(pod: Pod) -> dict[str, Any]:
     """Pick the fields which help with debugging.
 
     Pod data holds the home's location and serial numbers, so fields are chosen
@@ -91,9 +95,9 @@ def _pod_diagnostics(pod: Pod) -> Dict[str, Any]:
 
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: PodPointConfigEntry
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Return diagnostics for a config entry."""
-    diagnostics: Dict[str, Any] = {
+    diagnostics: dict[str, Any] = {
         "entry": {
             "data": async_redact_data(entry.data, TO_REDACT),
             "options": dict(entry.options),

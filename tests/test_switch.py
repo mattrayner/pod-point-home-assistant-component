@@ -1,6 +1,5 @@
 """Test pod_point switch."""
 
-from time import sleep
 from unittest.mock import patch
 
 from homeassistant.components.switch import SERVICE_TURN_OFF, SERVICE_TURN_ON
@@ -20,14 +19,10 @@ from .const import MOCK_CONFIG
 async def test_allow_charging_switch(hass, bypass_get_data):
     """Test allow charging switch"""
     # Create a mock entry so we don't have to go through config flow
-    print("CREATE CONFIG ENTRY")
     config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
     config_entry.add_to_hass(hass)
-    print("---> SETUP CONFIG ENTRY")
     await hass.config_entries.async_setup(config_entry.entry_id)
-    print("---> WAIT")
-    waited = await hass.async_block_till_done()
-    print(f"---> WAITED {waited}")
+    await hass.async_block_till_done()
 
     # Functions/objects can be patched directly in test code as well and can be used to test
     # additional things, like whether a function was called or what arguments it was called with

@@ -5,12 +5,12 @@ from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from podpointclient.charge_mode import ChargeMode
 from podpointclient.client import PodPointClient
 
-from .const import DOMAIN
+from .const import DOMAIN, SMART_CHARGING_ACTIVE, SMART_CHARGING_INACTIVE
 from .coordinator import PodPointConfigEntry, PodPointDataUpdateCoordinator
 from .entity import PodPointEntity
 
@@ -42,15 +42,6 @@ class PodPointChargingAllowedSwitch(PodPointEntity, SwitchEntity):
     _attr_has_entity_name = True
     _attr_translation_key = "charging_allowed"
 
-    async def __async_after_schedule_change(self, accepted: bool) -> None:
-        # Refresh even if unconfirmed, as the change may still have been made
-        await self.coordinator.async_command_sent(self.pod)
-
-        if not accepted:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN, translation_key="schedule_rejected"
-            )
-
     async def async_turn_on(
         self, **kwargs: Any
     ) -> None:  # pylint: disable=unused-argument
@@ -60,7 +51,9 @@ class PodPointChargingAllowedSwitch(PodPointEntity, SwitchEntity):
         accepted = await self.coordinator.async_send_command(
             api.async_set_schedule(enabled=False, pod=self.pod)
         )
-        await self.__async_after_schedule_change(accepted)
+        await self.coordinator.async_finish_command(
+            self.pod, accepted, "schedule_rejected"
+        )
 
     async def async_turn_off(
         self, **kwargs: Any
@@ -78,7 +71,9 @@ class PodPointChargingAllowedSwitch(PodPointEntity, SwitchEntity):
         accepted = await self.coordinator.async_send_command(
             api.async_set_schedule(enabled=True, pod=self.pod)
         )
-        await self.__async_after_schedule_change(accepted)
+        await self.coordinator.async_finish_command(
+            self.pod, accepted, "schedule_rejected"
+        )
 
     @property
     def unique_id(self) -> str:
@@ -108,15 +103,6 @@ class PodPointChargeModeSwitch(PodPointEntity, SwitchEntity):
     _attr_translation_key = "smart_charge_mode"
     _attr_has_entity_name = True
 
-    async def __async_after_charge_mode_change(self, accepted: bool) -> None:
-        # Refresh even if unconfirmed, as the change may still have been made
-        await self.coordinator.async_command_sent(self.pod)
-
-        if not accepted:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN, translation_key="charge_mode_rejected"
-            )
-
     async def async_turn_on(
         self, **kwargs: Any
     ) -> None:  # pylint: disable=unused-argument
@@ -126,7 +112,9 @@ class PodPointChargeModeSwitch(PodPointEntity, SwitchEntity):
         accepted = await self.coordinator.async_send_command(
             api.async_set_charge_mode_smart(self.pod)
         )
-        await self.__async_after_charge_mode_change(accepted)
+        await self.coordinator.async_finish_command(
+            self.pod, accepted, "charge_mode_rejected"
+        )
 
     async def async_turn_off(
         self, **kwargs: Any
@@ -137,7 +125,9 @@ class PodPointChargeModeSwitch(PodPointEntity, SwitchEntity):
         accepted = await self.coordinator.async_send_command(
             api.async_set_charge_mode_manual(self.pod)
         )
-        await self.__async_after_charge_mode_change(accepted)
+        await self.coordinator.async_finish_command(
+            self.pod, accepted, "charge_mode_rejected"
+        )
 
     @property
     def unique_id(self) -> str:
@@ -147,7 +137,7 @@ class PodPointChargeModeSwitch(PodPointEntity, SwitchEntity):
     def is_on(self) -> bool | None:
         if self.pod.is_pod_home:
             # Unknown if Pod Point send a status we do not recognise
-            return {"ACTIVE": True, "INACTIVE": False}.get(
+            return {SMART_CHARGING_ACTIVE: True, SMART_CHARGING_INACTIVE: False}.get(
                 self.pod.smart_charging_status or ""
             )
         return (

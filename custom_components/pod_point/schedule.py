@@ -1,12 +1,15 @@
 """Schedule and charging availability helpers for Pod Point."""
 
+import contextlib
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta, timezone, tzinfo
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Any
 
 from homeassistant.util import dt as dt_util
 from podpointclient.pod import Pod
 from podpointclient.schedule import Schedule
+
+from .const import SMART_CHARGING_ACTIVE
 
 SOURCE_SMART_CHARGING = "smart_charging"
 
@@ -85,10 +88,8 @@ def _pod_tz(pod: Pod) -> tzinfo:
 async def async_load_time_zone(pod: Pod) -> None:
     """Load the pod's time zone without blocking, so that _pod_tz finds it cached."""
     if pod.timezone:
-        try:
+        with contextlib.suppress(ValueError, OSError):
             await dt_util.async_get_time_zone(pod.timezone)
-        except (ValueError, OSError):
-            pass
 
 
 def _active_schedules_for_pod(pod: Pod) -> list[Schedule]:
@@ -122,7 +123,7 @@ def _open_days(pod: Pod) -> set[int]:
         return set()
     closed = {
         day
-        for day, sched in zip(days, pod.charge_schedules)
+        for day, sched in zip(days, pod.charge_schedules, strict=True)
         if sched.is_active is not False
     }
     return {day for day in DAY_NAMES if day not in closed}
@@ -141,7 +142,7 @@ def _format_hhmm(value: str | None) -> str:
 
 
 def _is_blocking(sched: Schedule) -> bool:
-    """Is this a window which only exists to block charging?"""
+    """Is this a zero-length window or one which only exists to block charging?"""
     start, end = _parse_time(sched.start_time), _parse_time(sched.end_time)
     start_day = _day(sched.start_day)
     if start is None or end is None or start_day is None:
@@ -151,7 +152,7 @@ def _is_blocking(sched: Schedule) -> bool:
     length += timedelta(days=days)
     if length < timedelta(0):
         length += timedelta(days=1)
-    return timedelta(0) < length <= BLOCKING_WINDOW
+    return length <= BLOCKING_WINDOW
 
 
 def _summarize_schedules(
@@ -207,7 +208,7 @@ def _summarize_schedules(
 def _to_utc_clamped(day: date, clock: time, tz: tzinfo) -> datetime:
     """Convert a local wall time to UTC, clamping spring-forward gaps to the transition."""
     dt = datetime.combine(day, clock, tzinfo=tz)
-    utc = dt.astimezone(timezone.utc)
+    utc = dt.astimezone(UTC)
     roundtrip = utc.astimezone(tz)
     if roundtrip.replace(tzinfo=None) == dt.replace(tzinfo=None):
         return utc
@@ -219,13 +220,13 @@ def _to_utc_clamped(day: date, clock: time, tz: tzinfo) -> datetime:
     while lo < hi:
         mid = (lo + hi) // 2
         if (
-            datetime.fromtimestamp(mid, tz=timezone.utc).astimezone(tz).utcoffset()
+            datetime.fromtimestamp(mid, tz=UTC).astimezone(tz).utcoffset()
             == target_offset
         ):
             hi = mid
         else:
             lo = mid + 1
-    return datetime.fromtimestamp(hi, tz=timezone.utc)
+    return datetime.fromtimestamp(hi, tz=UTC)
 
 
 def _expand_windows(
@@ -295,7 +296,7 @@ def compute_charging_availability(
 ) -> ChargingAvailability:
     """Compute whether charging is available now and the current/next window."""
     tz = _pod_tz(pod)
-    now_utc = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    now_utc = (now or datetime.now(UTC)).astimezone(UTC)
     now_local = now_utc.astimezone(tz)
 
     raw_schedules = _active_schedules_for_pod(pod)
@@ -323,7 +324,7 @@ def compute_charging_availability(
 
     # 2. Pod Home Smart Charging active — cloud manages windows dynamically. An
     # open-ended override left over from Basic mode no longer applies
-    if pod.smart_charging_status == "ACTIVE":
+    if pod.smart_charging_status == SMART_CHARGING_ACTIVE:
         charging_state = (pod.charging_state or "").lower()
         if charging_state == "charging":
             available: bool | None = True

@@ -36,7 +36,6 @@ from .ha import MockConfigEntry
 from custom_components.pod_point import (
     async_remove_config_entry_device,
     binary_sensor,
-    select,
     sensor,
     switch,
     update,

@@ -15,9 +15,7 @@
 #
 # See here for more info: https://docs.pytest.org/en/latest/fixture.html (note that
 # pytest includes fixtures OOB which you can use as defined on this page)
-from re import M
-import sys
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import patch
 
 from podpointclient.errors import AuthError
 from podpointclient.factories import (
@@ -71,8 +69,6 @@ def skip_notifications_fixture():
 @pytest.fixture(name="bypass_get_data")
 def bypass_get_data_fixture():
     """Skip calls to get data from API."""
-    print("here")
-
     pod_factory = PodFactory()
     pods = pod_factory.build_pods({"pods": [POD_COMPLETE_FIXTURE]})
     pod = pods[0]
@@ -86,8 +82,6 @@ def bypass_get_data_fixture():
     connectivity_status = connectivity_status_factory.build_connectivity_status(
         CONNECTIVITY_STATUS_COMPLETE_FIXTURE
     )
-
-    print(connectivity_status)
 
     with patch(
         "podpointclient.client.PodPointClient.async_get_all_pods", return_value=pods

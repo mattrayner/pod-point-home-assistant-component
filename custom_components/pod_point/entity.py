@@ -1,8 +1,8 @@
 """PodPointEntity class"""
 
-from datetime import timedelta
 import logging
-from typing import Any, Dict, List
+from datetime import timedelta
+from typing import Any
 
 from homeassistant.core import callback
 from homeassistant.exceptions import ServiceValidationError
@@ -72,7 +72,7 @@ POD_ATTRIBUTES = (
 )
 
 
-def _pod_attributes(pod: Pod) -> Dict[str, Any]:
+def _pod_attributes(pod: Pod) -> dict[str, Any]:
     """Pick the attributes of a pod which are safe to put on the state."""
     data = pod.dict
     attrs = {key: data[key] for key in POD_ATTRIBUTES if key in data}
@@ -126,7 +126,7 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
         super().__init__(coordinator)
         self.pod_id = idx
         self.config_entry = config_entry
-        self.extra_attrs: Dict[str, Any] = {}
+        self.extra_attrs: dict[str, Any] = {}
 
         self.__update_attrs()
 
@@ -165,9 +165,7 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
         for status in pod.statuses:
             state = self.compare_state(state, status.key_name)
 
-        is_available_state = (state == ATTR_STATE_AVAILABLE) or (
-            state == ATTR_STATE_IDLE
-        )
+        is_available_state = state in (ATTR_STATE_AVAILABLE, ATTR_STATE_IDLE)
         is_charging_state = state == ATTR_STATE_CHARGING
         is_override_charge_mode = pod.charge_mode == ChargeMode.OVERRIDE
         is_manual_charge_mode = pod.charge_mode == ChargeMode.MANUAL
@@ -306,7 +304,7 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
         )
 
     @property
-    def extra_state_attributes(self) -> Dict[str, Any]:
+    def extra_state_attributes(self) -> dict[str, Any]:
         """Return the state attributes."""
         return self.extra_attrs
 
@@ -405,8 +403,7 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
         except ValueError:
             pod_rank = 100
 
-        winner = state_sanitized if state_rank >= pod_rank else pod_state_sanitized
-        return winner
+        return state_sanitized if state_rank >= pod_rank else pod_state_sanitized
 
     def __pod_image(self, model: str | None) -> str | None:
         if model is None:
@@ -440,7 +437,7 @@ class PodPointEntity(CoordinatorEntity[PodPointDataUpdateCoordinator]):
 
         return f"{APP_IMAGE_URL_BASE}/{slug}.png"
 
-    def __model_slug(self, model: str) -> List[str]:
+    def __model_slug(self, model: str) -> list[str]:
         return model.upper()[3:8].split("-")
 
     @staticmethod

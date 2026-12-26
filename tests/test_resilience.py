@@ -4,6 +4,7 @@ from datetime import timedelta
 import logging
 from unittest.mock import AsyncMock, patch
 
+import aiohttp
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.util import dt as dt_util
@@ -551,3 +552,18 @@ async def test_account_without_a_currency(hass, bypass_get_data):
     state = hass.states.get("sensor.psl_123456_total_cost")
     assert state.state != STATE_UNKNOWN
     assert state.attributes["unit_of_measurement"] == "NOK"
+
+
+@pytest.mark.parametrize("error", [aiohttp.ClientError("boom"), TimeoutError("boom")])
+async def test_optional_catches_unwrapped_client_and_timeout_errors(
+    hass, bypass_get_data, error
+):
+    """__async_optional handles unwrapped aiohttp.ClientError and TimeoutError."""
+    coordinator = (await set_up(hass)).runtime_data
+    before = coordinator.data[0].connectivity_status
+
+    with failing("async_get_connectivity_status", error):
+        await coordinator.async_refresh()
+
+    assert coordinator.last_update_success
+    assert coordinator.data[0].connectivity_status is before

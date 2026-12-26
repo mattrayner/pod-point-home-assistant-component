@@ -1,28 +1,20 @@
 """Test pod_point sensors."""
 
-import asyncio
 from datetime import datetime, timedelta, timezone
-from typing import List, Union
-from unittest.mock import Mock, call, patch
+from typing import List
+from unittest.mock import Mock
 
-import aiohttp
-from homeassistant.components import switch
 from homeassistant.components.sensor import (
     SensorStateClass,
     SensorDeviceClass,
 )
-from homeassistant.components.switch import SERVICE_TURN_OFF, SERVICE_TURN_ON
 from homeassistant.const import (
-    ATTR_ENTITY_ID,
     UnitOfEnergy,
 )
-import homeassistant.helpers.aiohttp_client as client
 from podpointclient.charge_override import ChargeOverride
-from podpointclient.pod import Pod
 import pytest
 from .ha import MockConfigEntry
 
-from custom_components.pod_point import async_setup_entry
 from custom_components.pod_point.const import (
     ATTR_STATE,
     ATTR_STATE_AVAILABLE,
@@ -36,8 +28,6 @@ from custom_components.pod_point.const import (
     ATTR_STATE_UNAVAILABLE,
     ATTR_STATE_WAITING,
     DOMAIN,
-    SENSOR,
-    SWITCH,
 )
 from custom_components.pod_point.sensor import (
     PodPointAccountBalanceEntity,
@@ -49,11 +39,12 @@ from custom_components.pod_point.sensor import (
     PodPointSignalStrengthSensor,
     PodPointTotalCostSensor,
     PodPointTotalEnergySensor,
+    PodPointVehicleBatterySensor,
+    PodPointVehicleChargeLimitSensor,
     async_setup_entry,
 )
 
 from .const import MOCK_CONFIG
-from .fixtures import POD_COMPLETE_FIXTURE
 from .test_coordinator import subject_with_data as coordinator_with_data
 
 
@@ -70,10 +61,9 @@ async def setup_sensors(hass) -> List[PodPointSensor]:
 
     await async_setup_entry(hass, config_entry, mock)
 
-    print(mock.call_args_list)
-    sensors: List[Union(PodPointSensor, PodPointAccountBalanceEntity)] = (
-        mock.call_args_list[0][0][0]
-    )
+    sensors: list[PodPointSensor | PodPointAccountBalanceEntity] = mock.call_args_list[
+        0
+    ][0][0]
 
     return (config_entry, sensors)
 
@@ -551,3 +541,27 @@ async def test_boost_which_has_ended_has_no_end_time(hass, bypass_get_data, free
 
     freezer.move_to("2026-07-06 13:01:00+00:00")
     assert override.native_value is None
+
+
+@pytest.mark.asyncio
+async def test_vehicle_charge_limit_has_no_state_class(hass, bypass_get_data):
+    """Charge limit is a static setpoint and has no state_class."""
+    coordinator = await coordinator_with_data(hass)
+    config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
+
+    battery = PodPointVehicleBatterySensor(coordinator, config_entry, 0)
+    limit = PodPointVehicleChargeLimitSensor(coordinator, config_entry, 0)
+
+    assert battery.state_class == SensorStateClass.MEASUREMENT
+    assert limit.state_class is None
+
+
+@pytest.mark.asyncio
+async def test_total_cost_unit_is_none_before_account_loads(hass, bypass_get_data):
+    """Total cost has no unit of measurement until the account is loaded."""
+    coordinator = await coordinator_with_data(hass)
+    coordinator.user = None
+    config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
+
+    sensor = PodPointTotalCostSensor(coordinator, config_entry, 0)
+    assert sensor.native_unit_of_measurement is None

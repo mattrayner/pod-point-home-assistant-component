@@ -1,8 +1,8 @@
 """Sensor platform for pod_point."""
 
-from datetime import datetime, timedelta
 import logging
-from typing import Any, Dict
+from datetime import datetime, timedelta
+from typing import Any
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -159,7 +159,7 @@ class PodPointSensor(
 ):
     """pod_point Sensor class."""
 
-    _attr_options: list[str] | None = [
+    _attr_options: list[str] | None = [  # noqa: RUF012
         ATTR_STATE_AVAILABLE,
         ATTR_STATE_UNAVAILABLE,
         ATTR_STATE_CHARGING,
@@ -214,7 +214,7 @@ class PodPointChargeTimeSensor(
         return f"{super().unique_id}_charge_time"
 
     @property
-    def extra_state_attributes(self) -> Dict[str, Any]:
+    def extra_state_attributes(self) -> dict[str, Any]:
         seconds = self.native_value
         if seconds is None:
             return {"raw": None, "formatted": None, "long": None}
@@ -285,7 +285,7 @@ class PodPointSignalStrengthSensor(
         return f"{super().unique_id}_signal_strength"
 
     @property
-    def extra_state_attributes(self) -> Dict[str, Any]:
+    def extra_state_attributes(self) -> dict[str, Any]:
         return self.extra_attrs
 
     @property
@@ -359,7 +359,7 @@ class PodPointLastMessageReceivedSensor(
         return f"{super().unique_id}_last_message_at"
 
     @property
-    def extra_state_attributes(self) -> Dict[str, Any]:
+    def extra_state_attributes(self) -> dict[str, Any]:
         return self.extra_attrs
 
     @property
@@ -426,7 +426,7 @@ class PodPointTotalEnergySensor(PodPointSensor):
         self.extra_attrs = attrs
 
     @property
-    def extra_state_attributes(self) -> Dict[str, Any]:
+    def extra_state_attributes(self) -> dict[str, Any]:
         """Return the state attributes."""
         return self.extra_attrs
 
@@ -494,7 +494,7 @@ class PodPointChargeModeEntity(
 ):
     """pod_point charge mode sensor class."""
 
-    _attr_options = [
+    _attr_options = [  # noqa: RUF012
         ChargeMode.MANUAL,
         ChargeMode.SMART,
         ChargeMode.OVERRIDE,
@@ -509,7 +509,7 @@ class PodPointChargeModeEntity(
         return f"{super().unique_id}_charge_mode"
 
     @property
-    def extra_state_attributes(self) -> Dict[str, Any]:
+    def extra_state_attributes(self) -> dict[str, Any]:
         charge_override = None
         if self.pod.charge_override is not None:
             charge_override = self.pod.charge_override.dict
@@ -541,7 +541,7 @@ class PodPointChargeOverrideEntity(
         return f"{super().unique_id}_override_end_time"
 
     @property
-    def extra_state_attributes(self) -> Dict[str, Any]:
+    def extra_state_attributes(self) -> dict[str, Any]:
         charge_override = None
         if self.pod.charge_override is not None:
             charge_override = self.pod.charge_override.dict
@@ -568,8 +568,15 @@ class PodPointChargeOverrideEntity(
 class PodPointCostEntity(PodPointEntity):
     """A cost, in the currency of the account."""
 
-    _last_currency: str | None = None
-    _account_loaded = False
+    def __init__(
+        self,
+        coordinator: PodPointDataUpdateCoordinator,
+        config_entry: PodPointConfigEntry,
+        idx: int,
+    ) -> None:
+        self._last_currency: str | None = None
+        self._account_loaded: bool = False
+        super().__init__(coordinator, config_entry, idx)
 
     @property
     def account_loaded(self) -> bool:
@@ -608,7 +615,7 @@ class PodPointTotalCostSensor(
         return f"{super().unique_id}_total_cost"
 
     @property
-    def extra_state_attributes(self) -> Dict[str, Any]:
+    def extra_state_attributes(self) -> dict[str, Any]:
         raw = self.pod.total_cost if self.charges_loaded else None
         cost_as_pounds = None if raw is None or not self.account_loaded else raw / 100
 
@@ -628,10 +635,11 @@ class PodPointTotalCostSensor(
         return value
 
     @property
-    def native_unit_of_measurement(self) -> str:
+    def native_unit_of_measurement(self) -> str | None:
         """Return the unit for this sensor."""
-        value: str = self.extra_state_attributes["currency"]
-        return value
+        if not self.account_loaded:
+            return None
+        return self.currency
 
     @property
     def entity_picture(self) -> str | None:
@@ -654,7 +662,7 @@ class PodPointLastCompleteChargeCostSensor(
         return f"{super().unique_id}_last_complete_charge_cost"
 
     @property
-    def extra_state_attributes(self) -> Dict[str, Any]:
+    def extra_state_attributes(self) -> dict[str, Any]:
         raw: int | None = getattr(self.pod, "last_charge_cost", None)
         cost_as_pounds = None if raw is None or not self.account_loaded else raw / 100
 
@@ -674,10 +682,11 @@ class PodPointLastCompleteChargeCostSensor(
         return value
 
     @property
-    def native_unit_of_measurement(self) -> str:
+    def native_unit_of_measurement(self) -> str | None:
         """Return the unit for this sensor."""
-        value: str = self.extra_state_attributes["currency"]
-        return value
+        if not self.account_loaded:
+            return None
+        return self.currency
 
     @property
     def entity_picture(self) -> str | None:
@@ -800,7 +809,7 @@ class PodPointChargeScheduleSensor(PodPointEntity, SensorEntity):
         return self.availability.schedule_summary
 
     @property
-    def extra_state_attributes(self) -> Dict[str, Any]:
+    def extra_state_attributes(self) -> dict[str, Any]:
         info = self.availability
         return {
             "source": info.source,
@@ -828,7 +837,7 @@ class PodPointChargingAvailableFromSensor(PodPointEntity, SensorEntity):
         return self.availability.available_from
 
     @property
-    def extra_state_attributes(self) -> Dict[str, Any]:
+    def extra_state_attributes(self) -> dict[str, Any]:
         info = self.availability
         return {"source": info.source, "reason": info.reason}
 
@@ -853,7 +862,7 @@ class PodPointChargingAvailableToSensor(PodPointEntity, SensorEntity):
         return self.availability.available_to
 
     @property
-    def extra_state_attributes(self) -> Dict[str, Any]:
+    def extra_state_attributes(self) -> dict[str, Any]:
         info = self.availability
         return {"source": info.source, "reason": info.reason}
 
@@ -867,11 +876,11 @@ class PodPointVehicleSensor(PodPointEntity, SensorEntity):
 
     _attr_has_entity_name = True
     _attr_native_unit_of_measurement = PERCENTAGE
-    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_state_class: SensorStateClass | None = SensorStateClass.MEASUREMENT
     _attr_suggested_display_precision = 0
 
     @property
-    def extra_state_attributes(self) -> Dict[str, Any]:
+    def extra_state_attributes(self) -> dict[str, Any]:
         vehicle = self.pod.vehicle
         updated = vehicle.last_updated if vehicle else None
         return {"reported_at": updated.isoformat() if updated else None}
@@ -903,6 +912,7 @@ class PodPointVehicleChargeLimitSensor(PodPointVehicleSensor):
     """The battery level at which the vehicle stops charging."""
 
     _attr_translation_key = "vehicle_charge_limit"
+    _attr_state_class = None
 
     @property
     def unique_id(self) -> str:
