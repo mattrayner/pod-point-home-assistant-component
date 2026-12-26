@@ -52,7 +52,12 @@ def _whole_number(value: Any) -> int:
             number = Decimal(value)
         except InvalidOperation as exception:
             raise vol.Invalid("expected a whole number") from exception
-        if not number.is_finite() or number != number.to_integral_value():
+        # Writing out a number such as 1e999999999 in full would take all the memory
+        if (
+            not number.is_finite()
+            or number.adjusted() > 9
+            or number != number.to_integral_value()
+        ):
             raise vol.Invalid("expected a whole number")
         try:
             return int(number)

@@ -370,6 +370,7 @@ async def test_account_deleted_during_a_check(hass, bypass_get_data, caplog):
         "inf",
         "nan",
         "1e10000",
+        "1e999999999",
         "soon",
         None,
         True,
