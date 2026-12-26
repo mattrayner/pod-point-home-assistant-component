@@ -350,7 +350,7 @@ The **Charging allowed** switch is replaced by the **Basic charging mode** selec
 Some entities have clearer names | Everyone | Existing installs keep their entity IDs. New installs get [different ones](#entity-names)
 Values which Pod Point have not given are unknown instead of 0: signal strength, last completed charge cost and balance. A negative balance is shown as it is | Everyone | A 0 looked like a real value
 `Total energy`, `Current session energy`, `Total cost` and `Total charging time` are unknown until the charge history has been loaded | Everyone | A partial total would be recorded as a real one
-`Total charging time` is several times higher | Everyone | It counted the minutes the car was plugged in as if they were seconds of charging. Its long term statistics will jump once
+`Total charging time` is much higher | Everyone | It counted the minutes the car was plugged in as if they were seconds of charging. Its long term statistics will jump once
 Signal strength is in dBm instead of dB, and has long-term statistics | Anyone who enabled the sensor | dBm is the unit of the value Pod Point give
 `Total cost` has long-term statistics | Everyone | So that its history is kept
 The `.jpg` pod images are removed | Cards which use them | The `.png` images replace them
