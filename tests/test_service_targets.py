@@ -14,7 +14,13 @@ from custom_components.pod_point.const import (
 from custom_components.pod_point.services import PodPointServiceValidationError
 
 from .test_quality import CLIENT, set_up
-from .test_stale_devices import FIRST, SECOND, account_fixture, device, refresh
+from .test_stale_devices import (  # noqa: F401
+    FIRST,
+    SECOND,
+    account_fixture,
+    device,
+    refresh,
+)
 
 SERVICES = [
     (SERVICE_CHARGE_NOW, "async_set_charge_override", {"hours": 1}),

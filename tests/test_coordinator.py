@@ -3,10 +3,9 @@
 # from unittest import mock
 import copy
 from datetime import timedelta
-from email.headerregistry import ContentTransferEncodingHeader
 from unittest.mock import AsyncMock, Mock, patch
 
-from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from podpointclient.client import PodPointClient
@@ -20,16 +19,12 @@ from podpointclient.factories import (
 from podpointclient.pod import Pod
 from podpointclient.user import User
 import pytest
-from .ha import MockConfigEntry
 
-from custom_components.pod_point import async_setup_entry
-from custom_components.pod_point.const import DOMAIN
 from custom_components.pod_point.coordinator import (
     PodPointDataUpdateCoordinator,
     UpdateFailed,
 )
 
-from .const import MOCK_CONFIG
 from .fixtures import (
     CHARGES_COMPLETE_FIXTURE,
     FIRMWARE_COMPLETE_FIXTURE,

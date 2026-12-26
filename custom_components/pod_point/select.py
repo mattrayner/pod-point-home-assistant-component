@@ -4,11 +4,11 @@ import logging
 
 from homeassistant.components.select import SelectEntity
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from podpointclient.client import PodPointClient
 
-from .const import DOMAIN
+from .const import DOMAIN, SMART_CHARGING_INACTIVE
 from .coordinator import PodPointConfigEntry, PodPointDataUpdateCoordinator
 from .entity import PodPointEntity
 
@@ -41,7 +41,7 @@ class PodPointBasicChargeModeSelect(PodPointEntity, SelectEntity):
 
     _attr_has_entity_name = True
     _attr_translation_key = "basic_charge_mode"
-    _attr_options = [OPTION_SCHEDULED, OPTION_ALWAYS_ON]
+    _attr_options = [OPTION_SCHEDULED, OPTION_ALWAYS_ON]  # noqa: RUF012
 
     @property
     def unique_id(self) -> str:
@@ -49,7 +49,10 @@ class PodPointBasicChargeModeSelect(PodPointEntity, SelectEntity):
 
     @property
     def available(self) -> bool:
-        return super().available and self.pod.smart_charging_status == "INACTIVE"
+        return (
+            super().available
+            and self.pod.smart_charging_status == SMART_CHARGING_INACTIVE
+        )
 
     @property
     def current_option(self) -> str:
@@ -65,7 +68,7 @@ class PodPointBasicChargeModeSelect(PodPointEntity, SelectEntity):
     async def async_select_option(self, option: str) -> None:
         """Switch Pod Home basic charge mode between Scheduled and Always On."""
         self.raise_if_pod_missing()
-        if self.pod.smart_charging_status != "INACTIVE":
+        if self.pod.smart_charging_status != SMART_CHARGING_INACTIVE:
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="smart_charging_on"
             )
@@ -82,11 +85,6 @@ class PodPointBasicChargeModeSelect(PodPointEntity, SelectEntity):
         else:
             raise ValueError(f"Unsupported basic charge mode option: {option}")
 
-        # Refresh even if unconfirmed, as the change may still have been made
-        await self.coordinator.async_command_sent(self.pod)
-
-        if not accepted:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="charge_mode_rejected",
-            )
+        await self.coordinator.async_finish_command(
+            self.pod, accepted, "charge_mode_rejected"
+        )

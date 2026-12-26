@@ -164,6 +164,12 @@
         "cannot_connect": {
             "message": "Unable to connect to Pod Point ({reason})."
         },
+        "rate_limited": {
+            "message": "Pod Point are limiting requests. Please try again in a few minutes."
+        },
+        "rate_limited_retry": {
+            "message": "Pod Point are limiting requests. Please try again in {seconds} seconds."
+        },
         "unexpected_error": {
             "message": "Unexpected error from Pod Point ({error}). If this persists, please contact the developer."
         },

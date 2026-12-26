@@ -4,8 +4,8 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
+import voluptuous as vol
 from homeassistant import config_entries
-from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.device_registry import format_mac
@@ -14,6 +14,7 @@ from homeassistant.helpers.selector import (
     TextSelectorConfig,
     TextSelectorType,
 )
+from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 from podpointclient.client import PodPointClient
 from podpointclient.errors import (
     APIError,
@@ -22,7 +23,6 @@ from podpointclient.errors import (
     MfaRequired,
     SessionError,
 )
-import voluptuous as vol
 
 from .const import (
     CONF_EMAIL,
@@ -115,7 +115,7 @@ class PodPointFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             )
             self._errors["base"] = "cannot_connect"
             return await self._show_config_form(email)
-        except Exception as exception:  # pylint: disable=broad-except
+        except Exception as exception:  # pylint: disable=broad-except  # noqa: BLE001
             # Only the type: the message can hold a response body
             _LOGGER.error("Unexpected error signing in: %s", type(exception).__name__)
             self._errors["base"] = "unknown"
@@ -138,8 +138,12 @@ class PodPointFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
         ):
             data[CONF_REFRESH_TOKEN] = refresh_token
         if entry := self._existing_entry():
-            # Reload explicitly: the entry's update listener only reloads on
-            # options changes, so that saving a refresh token does not reload.
+            # Reload explicitly instead of calling async_update_reload_and_abort:
+            # __init__.py registers an update listener (reload_on_options_change)
+            # that only reloads on options changes so saving a refresh token does
+            # not reload, and Home Assistant 2026.12 logs a report_usage warning
+            # when async_update_reload_and_abort is used on an entry with an
+            # update listener.
             self.hass.config_entries.async_update_entry(entry, data=data)
             self.hass.config_entries.async_schedule_reload(entry.entry_id)
             return self.async_abort(reason=f"{self.source}_successful")
@@ -160,7 +164,7 @@ class PodPointFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
     def async_get_options_flow(
         config_entry: PodPointConfigEntry,
     ) -> "PodPointOptionsFlowHandler":
-        return PodPointOptionsFlowHandler(config_entry)
+        return PodPointOptionsFlowHandler()
 
     async def async_step_dhcp(
         self, discovery_info: DhcpServiceInfo
@@ -195,13 +199,7 @@ class PodPointFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
 class PodPointOptionsFlowHandler(config_entries.OptionsFlow):
     """Pod Point config flow options handler."""
 
-    def __init__(self, config_entry: PodPointConfigEntry) -> None:
-        """Initialize HACS options flow."""
-        # `config_entry` is a read-only property on OptionsFlow as of Home Assistant
-        # 2024.11, and is populated by the flow manager. Assigning it raises
-        # AttributeError, which the frontend shows as
-        # "Config flow could not be loaded: 500 Internal Server Error".
-        self.options = dict(config_entry.options)
+    _options: dict[str, Any] | None = None
 
     async def async_step_init(
         self, _: dict[str, Any] | None = None
@@ -213,14 +211,17 @@ class PodPointOptionsFlowHandler(config_entries.OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.ConfigFlowResult:
         """Handle a flow initialized by the user."""
+        if self._options is None:
+            self._options = dict(self.config_entry.options)
+
         if user_input is not None:
-            self.options.update(user_input)
+            self._options.update(user_input)
             return await self._update_options()
 
         platforms_schema = {
             vol.Required(
                 x,
-                default=self.options.get(x, True),
+                default=self._options.get(x, True),
             ): bool
             for x in sorted(PLATFORMS)
         }
@@ -228,7 +229,7 @@ class PodPointOptionsFlowHandler(config_entries.OptionsFlow):
         debug_schema = {
             vol.Required(
                 CONF_HTTP_DEBUG,
-                default=self.options.get(CONF_HTTP_DEBUG, DEFAULT_HTTP_DEBUG),
+                default=self._options.get(CONF_HTTP_DEBUG, DEFAULT_HTTP_DEBUG),
             ): bool
         }
 
@@ -239,5 +240,6 @@ class PodPointOptionsFlowHandler(config_entries.OptionsFlow):
     async def _update_options(self) -> config_entries.ConfigFlowResult:
         """Update config entry options."""
         return self.async_create_entry(
-            title=self.config_entry.data.get(CONF_EMAIL, ""), data=self.options
+            title=self.config_entry.data.get(CONF_EMAIL, ""),
+            data=self._options or {},
         )

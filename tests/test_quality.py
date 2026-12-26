@@ -36,7 +36,6 @@ from .ha import MockConfigEntry
 from custom_components.pod_point import (
     async_remove_config_entry_device,
     binary_sensor,
-    select,
     sensor,
     switch,
     update,
@@ -444,7 +443,7 @@ async def test_charging_cannot_be_blocked_during_override(hass, bypass_get_data)
 
 @pytest.mark.parametrize(
     "raised",
-    [APIError("not JSON", status=200), ApiServerError(429, "slow down")],
+    [APIError("not JSON", status=200), ApiServerError(503, "slow down")],
 )
 async def test_unreadable_reply_is_cannot_connect(hass, bypass_get_data, raised):
     coordinator = (await set_up(hass)).runtime_data

@@ -275,3 +275,35 @@ async def test_commands_do_not_confirm_leaving_pod_home(hass, pod_home, charges_
         await coordinator.async_refresh()
         await hass.async_block_till_done()
         assert hass.states.get("switch.psl_123456_charging_allowed") is not None
+
+
+async def test_smart_charging_vehicle_preserved_until_two_nones(hass, pod_home):
+    """A payload with status=None and vehicleLinks keeps the vehicle; two Nones clear it."""
+    link = {"isPrimary": True, "vehicle": {"chargeState": {"batteryLevelPercent": 70}}}
+    pod_home[0].return_value = SmartCharging(
+        {"status": "INACTIVE", "vehicleLinks": [link]}
+    )
+    coordinator = (await set_up(hass)).runtime_data
+    assert coordinator.data[0].vehicle is not None
+
+    # Status None with vehicleLinks must not wipe pod.vehicle even across two replies
+    pod_home[0].return_value = SmartCharging({"status": None, "vehicleLinks": [link]})
+    await coordinator.async_refresh()
+    await coordinator.async_refresh()
+    assert coordinator.data[0].vehicle is not None
+
+    # Reset to a known Pod Home reply, then confirm two consecutive None replies clear it
+    pod_home[0].return_value = SmartCharging(
+        {"status": "INACTIVE", "vehicleLinks": [link]}
+    )
+    await coordinator.async_refresh()
+    assert coordinator.data[0].vehicle is not None
+
+    pod_home[0].return_value = None
+    await coordinator.async_refresh()
+    assert coordinator.data[0].smart_charging_status == "INACTIVE"
+    assert coordinator.data[0].vehicle is not None
+
+    await coordinator.async_refresh()
+    assert coordinator.data[0].smart_charging_status is None
+    assert coordinator.data[0].vehicle is None

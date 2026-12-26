@@ -45,7 +45,7 @@ Platform | Description
 `sensor` (Charging available from) | When the current or next charging window starts.
 `sensor` (Charging available to) | When the current or next charging window ends. During a boost, when the boost ends, even if your schedule then carries on.
 `sensor` (Vehicle battery) | Battery level of the vehicle linked to the pod in the Pod Point app, if there is one. It comes from the vehicle's manufacturer, so can be hours old: see the `reported_at` attribute. Only on Pod Home chargers. With several vehicles, it is the primary one, and unknown if none is.
-`sensor` (Vehicle charge limit) | Battery level at which the same vehicle stops charging, also from its manufacturer. If you unlink the vehicle, both sensors become unknown, and you can delete them once Home Assistant has restarted.
+`sensor` (Vehicle charge limit) | Battery level at which the same vehicle stops charging, also from its manufacturer. If you unlink the vehicle, both sensors become unknown, and after Home Assistant restarts they become unavailable and can be deleted.
 `binary_sensor` (Charging available) | Whether the pod will charge now, with a `reason`. Unknown when smart charging is on and has not yet decided. The `charger_` attributes are what the charger itself reports.
 `sensor` (Signal Strength) | Shows WiFi signal strength of a given pod.
 `sensor` (Last message received) | When was a message last received from a given pod.
@@ -398,7 +398,9 @@ If your energy dashboard uses `Current session energy`, you can keep it. `Total 
 
 ### If your charger becomes unavailable
 
-In testing, every entity became unavailable once, for about two minutes after starting a boost. We do not know why, and it did not happen again. The integration retries every 5 minutes. To retry sooner, go to **Developer tools** > **Actions** and refresh one of your charger's entities:
+Pod Point temporarily block accounts which send too many requests, usually with a `403` error. This happened several times in testing, while two copies of Home Assistant were using the same account and one was being restarted often. Before 4.0.0, one blocked update made every entity unavailable until the next one which succeeded. Now the last values are kept, and entities only become unavailable if the block lasts more than 15 minutes. If Pod Point say how long to wait, no requests are sent until then, and the values are kept for all of that time (up to a day), even if it is longer than 15 minutes. Entities then become unavailable if the next request is still refused.
+
+Other errors, such as Pod Point being offline, still make entities unavailable straight away. The integration retries every 5 minutes. To retry sooner, go to **Developer tools** > **Actions** and refresh one of your charger's entities:
 
 ```yaml
 action: homeassistant.update_entity
@@ -427,7 +429,7 @@ Pod Point home chargers which appear in your Pod Point account, including Solo (
 
 This is a cloud integration: it polls the Pod Point servers (every 5 minutes) for your pods, connection status and recent charges. Your account, including the balance, and firmware information are checked every fifth update. Changes made by actions can take up to 10 minutes to be acknowledged by the pod.
 
-Pod Point temporarily block accounts which send many requests within a minute, and everything is unavailable until the next update which succeeds. Avoid automations which send commands every few seconds.
+Pod Point temporarily block accounts which send many requests within a minute. The last values are kept for 15 minutes, or for as long as Pod Point ask us to wait, but commands fail with an error which says when to try again, if Pod Point have told us. Avoid automations which send commands every few seconds, and using the same account in more than one Home Assistant.
 
 The Signal Strength and Last Message Received sensors are disabled by default on new installations. Enable them from the device page.
 
@@ -483,14 +485,14 @@ automation:
 Symptom | What to do
 ---|---
 Sign in fails with a two-factor authentication message | See the notice at the top of this page.
-Entities are unavailable | Pod Point could not be reached, or left the pod out of its latest response. The integration retries every 5 minutes, or you can [refresh it yourself](#if-your-charger-becomes-unavailable). Check the Pod Point app and your logs.
+Entities are unavailable | Pod Point could not be reached, kept blocking requests for more than 15 minutes, or left the pod out of its latest response. The integration retries every 5 minutes, or you can [refresh it yourself](#if-your-charger-becomes-unavailable). Check the Pod Point app and your logs.
 Cable connected is unavailable | The pod reports that it is not online. Check its Wi-Fi connection.
 A pod shows "Pending" | The pod has not yet acknowledged a change. Wait up to 10 minutes and check its Wi-Fi connection.
 Sign in says there are no pods on the account | The email address and password work, but the account has no charger. Sign in with the account your home charger is on.
 Charging allowed switch is unavailable | The pod is in manual mode or has a charge override, so a schedule has no effect.
 A removed pod still has a device | It is removed automatically once it has been missing from three updates in a row (restarting Home Assistant starts the count again). You can also delete it from the device page. If it was the only pod on the account, neither happens until you restart Home Assistant, after which you can delete the device.
 
-When opening an issue, attach the diagnostics file (integration menu, **Download diagnostics**). Your email, password and token are redacted, and location and serial numbers are left out. If a firmware update is available, the file includes that notice, which names your charger's PSL number. It also counts the charges fetched, those marked as home, and the home charges which match none of your pods, and describes the newest three charges: their times, energy, duration, whether they have a cost, whether they are marked as home, their location's time zone and whether they match one of your pods.
+When opening an issue, attach the diagnostics file (integration menu, **Download diagnostics**). Your email, password and token are redacted, and location and serial numbers are left out. For each pod, it includes its model, firmware status, connectivity, energy offer (`energy_offer`), charging state and mode, time zone (`timezone`), schedules and charge count. If a firmware update is available, the file includes that notice, which names your charger's PSL number. It also counts the charges fetched, those marked as home, and the home charges which match none of your pods, and describes the newest three charges: their times, energy, duration, whether they have a cost, whether they are marked as home, their location's time zone and whether they match one of your pods.
 
 ## Removing the integration
 

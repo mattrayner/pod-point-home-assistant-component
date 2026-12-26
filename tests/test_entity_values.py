@@ -234,6 +234,21 @@ async def test_diagnostics_pod_energy_offer_and_timezone(hass, bypass_get_data):
     assert result["pods"][0]["energy_offer"] is None
 
 
+async def test_diagnostics_energy_offer_all_none_fields_returns_none(
+    hass, bypass_get_data
+):
+    """An energyOfferStatus with all None fields is reported as None."""
+    entry = await set_up(hass)
+    pod = entry.runtime_data.data[0]
+    offer = pod.connectivity_status.evses[0].energy_offer_status
+    offer.is_offering_energy = None
+    offer.reason = None
+    offer.until = None
+
+    result = await async_get_config_entry_diagnostics(hass, entry)
+    assert result["pods"][0]["energy_offer"] is None
+
+
 def test_dhcp_matches_on_host_name_alone():
     manifest = json.loads(
         (

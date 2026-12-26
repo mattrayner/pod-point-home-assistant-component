@@ -4,6 +4,7 @@ from datetime import timedelta
 import logging
 from unittest.mock import AsyncMock, patch
 
+import aiohttp
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.util import dt as dt_util
@@ -129,12 +130,98 @@ async def test_kept_values_stay_with_their_pod(hass, bypass_get_data):
 
 
 @pytest.mark.parametrize("name", OPTIONAL + ["async_get_charges"])
-@pytest.mark.parametrize(
-    "error", [ApiServerError(429, "x"), ApiServerError(403, "x"), AuthError(401, "x")]
-)
-async def test_blocks_and_auth_errors_still_fail_the_poll(
+@pytest.mark.parametrize("error", [ApiServerError(429, "x"), ApiServerError(403, "x")])
+async def test_blocks_stop_the_poll_and_keep_its_values(
     hass, bypass_get_data, name, error
 ):
+    coordinator = (await set_up(hass)).runtime_data
+    before = coordinator.data
+
+    with failing(name, error):
+        coordinator.firmware_refresh = 1
+        await coordinator.async_refresh()
+
+    assert coordinator.last_update_success
+    assert coordinator.data is before
+
+
+def later(minutes):
+    return patch(
+        "custom_components.pod_point.coordinator.dt_util.utcnow",
+        return_value=dt_util.utcnow() + timedelta(minutes=minutes),
+    )
+
+
+@pytest.mark.parametrize("status", [403, 429])
+async def test_a_block_only_makes_entities_unavailable_after_15_minutes(
+    hass, bypass_get_data, caplog, status
+):
+    coordinator = (await set_up(hass)).runtime_data
+    before = hass.states.get(STATUS).state
+    assert before != STATE_UNAVAILABLE
+    caplog.clear()
+    caplog.set_level(logging.INFO)
+
+    with failing("async_get_all_pods", ApiServerError(status, "secret")):
+        for minutes in (0, 5, 10, 14.9):
+            with later(minutes):
+                await coordinator.async_refresh()
+            assert hass.states.get(STATUS).state == before
+        # Once, however many polls it goes on for
+        limiting = [m for m in messages(caplog, logging.INFO) if "limiting" in m]
+        assert len(limiting) == 1
+        assert "secret" not in limiting[0]
+
+        with later(15.1):
+            await coordinator.async_refresh()
+        assert hass.states.get(STATUS).state == STATE_UNAVAILABLE
+
+    await coordinator.async_refresh()
+    assert hass.states.get(STATUS).state == before
+
+
+async def test_each_block_has_its_own_15_minutes(hass, bypass_get_data, caplog):
+    coordinator = (await set_up(hass)).runtime_data
+    caplog.set_level(logging.INFO)
+
+    for minutes in (0, 20):
+        with later(minutes):
+            with failing("async_get_all_pods", ApiServerError(403, "x")):
+                await coordinator.async_refresh()
+            assert coordinator.last_update_success
+            await coordinator.async_refresh()
+
+    accepted = [m for m in messages(caplog, logging.INFO) if "accepting" in m]
+    assert len(accepted) == 2
+
+
+async def test_a_block_does_not_bring_back_unavailable_entities(hass, bypass_get_data):
+    coordinator = (await set_up(hass)).runtime_data
+
+    for error in (ApiConnectionError("x"), ApiServerError(403, "x")):
+        with failing("async_get_all_pods", error):
+            await coordinator.async_refresh()
+        assert hass.states.get(STATUS).state == STATE_UNAVAILABLE
+
+
+async def test_no_requests_until_pod_point_said_to_retry(hass, bypass_get_data):
+    coordinator = (await set_up(hass)).runtime_data
+
+    with failing(
+        "async_get_all_pods", ApiServerError(429, "x", retry_after=600.0)
+    ) as pods:
+        for minutes in (0, 5, 9):
+            with later(minutes):
+                await coordinator.async_refresh()
+        assert pods.call_count == 1
+        with later(10.1):
+            await coordinator.async_refresh()
+        assert pods.call_count == 2
+
+
+@pytest.mark.parametrize("name", OPTIONAL + ["async_get_charges"])
+async def test_auth_errors_still_fail_the_poll(hass, bypass_get_data, name):
+    error = AuthError(401, "x")
     coordinator = (await set_up(hass)).runtime_data
 
     with failing(name, error):
@@ -213,18 +300,47 @@ async def test_pod_home_is_checked_every_poll(hass, bypass_get_data):
 
 
 @pytest.mark.parametrize(
-    "retry_after,expected", [(900.0, 900.0), (1.0, None), (None, None)]
+    "retry_after,expected", [(1800.0, 1800.0), (1.0, None), (None, None)]
 )
 async def test_retry_after(hass, bypass_get_data, retry_after, expected):
     coordinator = (await set_up(hass)).runtime_data
     assert coordinator.update_interval == timedelta(seconds=300)
 
     with failing(
-        "async_get_all_pods", ApiServerError(429, "x", retry_after=retry_after)
+        "async_get_all_pods", ApiServerError(503, "x", retry_after=retry_after)
     ):
         await coordinator.async_refresh()
 
     assert coordinator.last_exception.retry_after == expected
+
+
+@pytest.mark.parametrize("retry_after,wait", [(3600.0, 60), (1e300, 24 * 60)])
+@pytest.mark.parametrize("still_blocked", [True, False])
+async def test_values_are_kept_for_as_long_as_pod_point_ask(
+    hass, bypass_get_data, retry_after, wait, still_blocked
+):
+    coordinator = (await set_up(hass)).runtime_data
+    before = hass.states.get(STATUS).state
+    error = ApiServerError(429, "x", retry_after=retry_after)
+
+    with failing("async_get_all_pods", error) as pods:
+        for minutes in (0, 5, 16, wait - 1):
+            with later(minutes):
+                await coordinator.async_refresh()
+            assert hass.states.get(STATUS).state == before
+        assert pods.call_count == 1
+
+        if still_blocked:
+            with later(wait + 1):
+                await coordinator.async_refresh()
+            assert pods.call_count == 2
+            assert hass.states.get(STATUS).state == STATE_UNAVAILABLE
+            return
+
+    with later(wait + 1):
+        await coordinator.async_refresh()
+    assert hass.states.get(STATUS).state == before
+    assert coordinator._blocked_since is None
 
 
 async def test_retry_after_before_the_first_success(hass, bypass_get_data):
@@ -436,3 +552,18 @@ async def test_account_without_a_currency(hass, bypass_get_data):
     state = hass.states.get("sensor.psl_123456_total_cost")
     assert state.state != STATE_UNKNOWN
     assert state.attributes["unit_of_measurement"] == "NOK"
+
+
+@pytest.mark.parametrize("error", [aiohttp.ClientError("boom"), TimeoutError("boom")])
+async def test_optional_catches_unwrapped_client_and_timeout_errors(
+    hass, bypass_get_data, error
+):
+    """__async_optional handles unwrapped aiohttp.ClientError and TimeoutError."""
+    coordinator = (await set_up(hass)).runtime_data
+    before = coordinator.data[0].connectivity_status
+
+    with failing("async_get_connectivity_status", error):
+        await coordinator.async_refresh()
+
+    assert coordinator.last_update_success
+    assert coordinator.data[0].connectivity_status is before

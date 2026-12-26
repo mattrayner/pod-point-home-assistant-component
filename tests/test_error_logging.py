@@ -26,7 +26,7 @@ SECRET = "https://pod.example/?token=SECRET"
         (ApiConnectionError(f"Error connecting {SECRET}"), "connection failed"),
         (SignInError(404), "unexpected reply when signing in, status 404"),
         (ApiServerError(503, SECRET), "server error 503"),
-        (ApiServerError(429, SECRET), "server error 429"),
+        (ApiServerError(502, SECRET), "server error 502"),
         (APIError(SECRET, status=200), "unexpected reply, status 200"),
     ],
 )

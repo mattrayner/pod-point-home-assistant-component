@@ -2,22 +2,9 @@
 
 # import asyncio
 from datetime import datetime, timedelta, timezone
-from email.utils import encode_rfc2231
-from typing import List
-from unittest.mock import Mock, call, patch
+from unittest.mock import patch
 
 # import aiohttp
-from homeassistant.components import switch
-from homeassistant.components.sensor import (
-    SensorStateClass,
-    SensorDeviceClass,
-)
-from homeassistant.components.switch import SERVICE_TURN_OFF, SERVICE_TURN_ON
-from homeassistant.const import (
-    ATTR_ENTITY_ID,
-    UnitOfEnergy,
-)
-import homeassistant.helpers.aiohttp_client as client
 from homeassistant.helpers.device_registry import DeviceInfo
 from podpointclient.charge_mode import ChargeMode
 from podpointclient.pod import Pod
@@ -25,27 +12,17 @@ from podpointclient.schedule import Schedule, ScheduleStatus
 import pytest
 from .ha import MockConfigEntry
 
-from custom_components.pod_point import async_setup_entry
 from custom_components.pod_point.const import (
     ATTR_STATE,
     ATTR_STATE_AVAILABLE,
     ATTR_STATE_OUT_OF_SERVICE,
     ATTR_STATE_UNAVAILABLE,
-    DEFAULT_NAME,
     DOMAIN,
-    SENSOR,
-    SWITCH,
 )
 from custom_components.pod_point.entity import PodPointEntity
 from custom_components.pod_point.schedule import compute_charging_availability
-from custom_components.pod_point.sensor import (
-    PodPointSensor,
-    PodPointTotalEnergySensor,
-    async_setup_entry,
-)
 
 from .const import MOCK_CONFIG
-from .fixtures import POD_COMPLETE_FIXTURE
 from .test_coordinator import subject_with_data as coordinator_with_data
 
 
