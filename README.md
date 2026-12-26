@@ -356,6 +356,7 @@ entities:
   - entity: sensor.psl_xxxxxx_total_cost
     name: Total Cost (completed charges)
 title: Pod Point
+show_header_toggle: false
 header:
   type: picture
   image: /api/pod_point/static/uc-03.png # See above for options per-model
