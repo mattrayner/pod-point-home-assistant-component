@@ -139,7 +139,8 @@
                 "name": "Basic charging mode",
                 "state": {
                     "scheduled": "Scheduled",
-                    "always_on": "Always on"
+                    "always_on": "Always on",
+                    "off": "Off"
                 }
             }
         },

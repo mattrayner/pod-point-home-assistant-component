@@ -69,7 +69,8 @@
                 "default": "mdi:calendar-clock",
                 "state": {
                     "scheduled": "mdi:calendar-clock",
-                    "always_on": "mdi:flash"
+                    "always_on": "mdi:flash",
+                    "off": "mdi:power-plug-off"
                 }
             }
         },

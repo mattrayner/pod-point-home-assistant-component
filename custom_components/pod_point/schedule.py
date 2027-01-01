@@ -1,13 +1,15 @@
 """Schedule and charging availability helpers for Pod Point."""
 
 import contextlib
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Any
 
 from homeassistant.util import dt as dt_util
+from podpointclient.factories import ScheduleFactory
 from podpointclient.pod import Pod
-from podpointclient.schedule import Schedule
+from podpointclient.schedule import Schedule, ScheduleStatus
 
 from .const import SMART_CHARGING_ACTIVE
 
@@ -153,6 +155,75 @@ def _is_blocking(sched: Schedule) -> bool:
     if length < timedelta(0):
         length += timedelta(days=1)
     return length <= BLOCKING_WINDOW
+
+
+def is_schedule_blocked(schedules: Sequence[Schedule]) -> bool:
+    """Return whether active schedules exist and only exist to block charging."""
+    active = [sched for sched in schedules if sched.is_active is True]
+    return bool(active) and all(_is_blocking(sched) for sched in active)
+
+
+def blocking_schedules() -> list[Schedule]:
+    """Return 7 daily 1-second blocking schedule entries."""
+    return ScheduleFactory().build_schedules(enabled=True)
+
+
+def serialize_schedules(schedules: Sequence[Schedule]) -> list[dict[str, Any]]:
+    """Serialize schedules into JSON-compatible dicts without uids."""
+    serialized: list[dict[str, Any]] = []
+    for sched in schedules:
+        start_day = _day(sched.start_day)
+        if start_day is None:
+            continue
+        end_day = _day(sched.end_day) or start_day
+        if (
+            not isinstance(sched.start_time, str)
+            or not sched.start_time
+            or not isinstance(sched.end_time, str)
+            or not sched.end_time
+        ):
+            continue
+        serialized.append(
+            {
+                "start_day": start_day,
+                "start_time": sched.start_time,
+                "end_day": end_day,
+                "end_time": sched.end_time,
+                "is_active": bool(sched.is_active),
+            }
+        )
+    return serialized
+
+
+def deserialize_schedules(items: Sequence[Any]) -> list[Schedule]:
+    """Reconstruct Schedule instances from serialized dicts, skipping malformed ones."""
+    schedules: list[Schedule] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        start_day = _day(item.get("start_day"))
+        end_day = _day(item.get("end_day"))
+        start_time = item.get("start_time")
+        end_time = item.get("end_time")
+        if (
+            start_day is None
+            or end_day is None
+            or not isinstance(start_time, str)
+            or not start_time
+            or not isinstance(end_time, str)
+            or not end_time
+        ):
+            continue
+        schedules.append(
+            Schedule(
+                start_day=start_day,
+                start_time=start_time,
+                end_day=end_day,
+                end_time=end_time,
+                status=ScheduleStatus(is_active=bool(item.get("is_active", False))),
+            )
+        )
+    return schedules
 
 
 def _summarize_schedules(

@@ -10,8 +10,12 @@ from podpointclient.schedule import Schedule, ScheduleStatus
 import pytest
 
 from custom_components.pod_point.schedule import (
+    blocking_schedules,
     compute_charging_availability,
+    deserialize_schedules,
+    is_schedule_blocked,
     next_availability_change,
+    serialize_schedules,
 )
 
 
@@ -555,3 +559,105 @@ def test_pod_without_a_time_zone_of_its_own_uses_home_assistants(name):
         now = datetime(2026, 7, 1, 12, 30, tzinfo=timezone.utc)
         info = compute_charging_availability(pod, now=now)
         assert info.reason == "Boost active until 14:00"
+
+
+def test_is_schedule_blocked():
+    assert is_schedule_blocked(_make_daily_schedules("00:00:00", "00:00:01")) is True
+    assert (
+        is_schedule_blocked(_make_daily_schedules("00:00:00", "00:00:00", active=False))
+        is False
+    )
+    assert is_schedule_blocked(_make_daily_schedules("00:30:00", "04:30:00")) is False
+    assert (
+        is_schedule_blocked(
+            [
+                *_make_daily_schedules("00:00:00", "00:00:01")[:6],
+                _window(7, "00:30:00", 7, "04:30:00"),
+            ]
+        )
+        is False
+    )
+    assert is_schedule_blocked([]) is False
+
+
+def test_blocking_schedules():
+    schedules = blocking_schedules()
+
+    assert len(schedules) == 7
+    assert [(s.start_day, s.end_day) for s in schedules] == [
+        (day, day) for day in range(1, 8)
+    ]
+    assert all(
+        s.start_time == "00:00:00" and s.end_time == "00:00:01" and s.is_active is True
+        for s in schedules
+    )
+    assert is_schedule_blocked(schedules) is True
+
+
+def test_serialize_and_deserialize_schedules():
+    original = [
+        Schedule(
+            uid="secret-1",
+            start_day=1,
+            start_time="23:30:00",
+            end_day=2,
+            end_time="05:30:00",
+            status=ScheduleStatus(is_active=True),
+        ),
+        Schedule(
+            uid="secret-2",
+            start_day=2,
+            start_time="00:00:00",
+            end_day=2,
+            end_time="00:00:00",
+            status=ScheduleStatus(is_active=False),
+        ),
+    ]
+
+    serialized = serialize_schedules(original)
+    assert serialized == [
+        {
+            "start_day": 1,
+            "start_time": "23:30:00",
+            "end_day": 2,
+            "end_time": "05:30:00",
+            "is_active": True,
+        },
+        {
+            "start_day": 2,
+            "start_time": "00:00:00",
+            "end_day": 2,
+            "end_time": "00:00:00",
+            "is_active": False,
+        },
+    ]
+    assert all("uid" not in item for item in serialized)
+
+    malformed = [
+        "not-a-dict",
+        {
+            "start_day": None,
+            "end_day": 1,
+            "start_time": "00:00:00",
+            "end_time": "01:00:00",
+        },
+        {
+            "start_day": 1,
+            "end_day": 8,
+            "start_time": "00:00:00",
+            "end_time": "01:00:00",
+        },
+        {"start_day": 1, "end_day": 1, "start_time": "", "end_time": "01:00:00"},
+        {"start_day": 1, "end_day": 1, "start_time": "00:00:00", "end_time": 123},
+    ]
+    round_tripped = deserialize_schedules([*serialized, *malformed])
+
+    assert len(round_tripped) == 2
+    assert all(s.uid is None for s in round_tripped)
+    assert [
+        (s.start_day, s.start_time, s.end_day, s.end_time, s.is_active)
+        for s in round_tripped
+    ] == [
+        (1, "23:30:00", 2, "05:30:00", True),
+        (2, "00:00:00", 2, "00:00:00", False),
+    ]

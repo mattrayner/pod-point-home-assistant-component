@@ -6,7 +6,7 @@ import asyncio
 import logging
 import math
 import traceback
-from collections.abc import Awaitable, Coroutine
+from collections.abc import Awaitable, Coroutine, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
@@ -18,6 +18,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers import update_coordinator
 from homeassistant.helpers.event import async_track_point_in_utc_time
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 from podpointclient.charge import Charge
@@ -33,10 +34,16 @@ from podpointclient.errors import (
     SignInError,
 )
 from podpointclient.pod import Firmware, Pod
+from podpointclient.schedule import Schedule
 from podpointclient.user import User
 
 from .const import DOMAIN, LIMITED_POD_INCLUDES
-from .schedule import async_load_time_zone, next_availability_change
+from .schedule import (
+    async_load_time_zone,
+    deserialize_schedules,
+    next_availability_change,
+    serialize_schedules,
+)
 
 _LOGGER: logging.Logger = logging.getLogger(__name__)
 
@@ -53,6 +60,13 @@ ISSUES_HAVE_CONFIG_ENTRY = (MAJOR_VERSION, MINOR_VERSION) >= (2026, 11)
 BLOCK_LIMIT = timedelta(minutes=15)
 # The longest wait asked for by Pod Point which is followed, in case it is nonsense
 MAX_BLOCK_WAIT = timedelta(days=1)
+
+SAVED_SCHEDULES_STORAGE_VERSION = 1
+
+
+def saved_schedules_storage_key(entry_id: str) -> str:
+    """Return the storage key for saved manual schedules."""
+    return f"{DOMAIN}.{entry_id}.saved_schedules"
 
 
 def failure_reason(exception: Exception) -> str:
@@ -149,6 +163,18 @@ class PodPointDataUpdateCoordinator(DataUpdateCoordinator[list[Pod]]):
         self.command_sent_at: dict[int | None, datetime] = {}
         # Tasks currently running a post-command refresh
         self._command_check_tasks: set[asyncio.Task[Any]] = set()
+        # Pods whose manual schedules should be refreshed even on a quick poll
+        self._refresh_manual_schedules: set[int | None] = set()
+        self._saved_schedules_store: Store[dict[str, list[dict[str, Any]]]] | None = (
+            Store(
+                hass,
+                SAVED_SCHEDULES_STORAGE_VERSION,
+                saved_schedules_storage_key(config_entry.entry_id),
+            )
+            if config_entry is not None
+            else None
+        )
+        self._saved_schedules: dict[str, list[dict[str, Any]]] | None = None
 
         super().__init__(
             hass,
@@ -497,6 +523,51 @@ Updated Charges: %s\nCombined Charges: %s",
         self.__cancel_boundary_update()
         await super().async_shutdown()
 
+    @staticmethod
+    def _saved_schedule_key(pod: Pod) -> str:
+        return pod.ppid or str(pod.id)
+
+    async def _async_load_saved_schedules(self) -> dict[str, list[dict[str, Any]]]:
+        """Load and cache saved schedules from storage."""
+        if self._saved_schedules is None:
+            loaded = (
+                await self._saved_schedules_store.async_load()
+                if self._saved_schedules_store is not None
+                else None
+            )
+            self._saved_schedules = loaded if isinstance(loaded, dict) else {}
+        return self._saved_schedules
+
+    async def async_get_saved_schedules(self, pod: Pod) -> list[Schedule] | None:
+        """Return saved schedules for a pod, or None if none are stored."""
+        data = await self._async_load_saved_schedules()
+        items = data.get(self._saved_schedule_key(pod))
+        if not isinstance(items, list):
+            return None
+        schedules = deserialize_schedules(items)
+        return schedules or None
+
+    async def async_save_schedules(
+        self, pod: Pod, schedules: Sequence[Schedule]
+    ) -> None:
+        """Persist a snapshot of the pod's schedules."""
+        serialized = serialize_schedules(schedules)
+        if not serialized:
+            return
+        data = await self._async_load_saved_schedules()
+        data[self._saved_schedule_key(pod)] = serialized
+        if self._saved_schedules_store is not None:
+            await self._saved_schedules_store.async_save(data)
+
+    async def async_clear_saved_schedules(self, pod: Pod) -> None:
+        """Remove any saved schedule snapshot for a pod."""
+        data = await self._async_load_saved_schedules()
+        key = self._saved_schedule_key(pod)
+        if key in data:
+            data.pop(key)
+            if self._saved_schedules_store is not None:
+                await self._saved_schedules_store.async_save(data)
+
     async def async_send_command[T](self, command: Awaitable[T]) -> T:
         """Await a command sent to Pod Point, raising errors suitable for the user."""
         # Sending it anyway could make Pod Point block us for longer
@@ -565,17 +636,33 @@ Updated Charges: %s\nCombined Charges: %s",
                 ),
             ) from exception
 
-    async def async_command_sent(self, pod: Pod) -> None:
+    async def async_command_sent(
+        self, pod: Pod, *, refresh_schedules: bool = False
+    ) -> None:
         """Show the pod as pending until it next reports in, and check on it."""
         self.command_sent_at[pod.id] = dt_util.utcnow()
-        await self.__async_uncancelled(self.__async_check_command())
+        if refresh_schedules:
+            self._refresh_manual_schedules.add(pod.id)
+        try:
+            await self.__async_uncancelled(self.__async_check_command())
+        finally:
+            if refresh_schedules:
+                self._refresh_manual_schedules.discard(pod.id)
 
     async def async_finish_command(
-        self, pod: Pod, accepted: bool, rejection_key: str
+        self,
+        pod: Pod,
+        accepted: bool,
+        rejection_key: str,
+        *,
+        refresh_schedules: bool = False,
     ) -> None:
         """Refresh after a command, and raise if Pod Point rejected it."""
         # Refresh even if unconfirmed, as the change may still have been made
-        await self.async_command_sent(pod)
+        if refresh_schedules:
+            await self.async_command_sent(pod, refresh_schedules=True)
+        else:
+            await self.async_command_sent(pod)
 
         if not accepted:
             raise HomeAssistantError(
@@ -976,7 +1063,11 @@ Updated Charges: %s\nCombined Charges: %s",
                 pod.charge_override = override
 
                 schedules = None
-                if previous is None or not quick:
+                if (
+                    previous is None
+                    or not quick
+                    or pod.id in self._refresh_manual_schedules
+                ):
                     _, schedules = await self.__async_optional(
                         "manual schedules",
                         pod,

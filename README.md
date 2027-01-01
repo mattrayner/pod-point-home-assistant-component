@@ -142,6 +142,7 @@ Stop a boost | The same, with **Stop Pod Point Pod 'Charge Now'**
 Let Pod Point choose when to charge | Turn on **Smart charging**
 Charge whenever the car is plugged in | Pod Home chargers: turn off **Smart charging**, then set **Basic charging mode** to **Always on**. Others: turn off **Smart charging**
 Follow the schedule | Pod Home chargers: turn off **Smart charging**, then set **Basic charging mode** to **Scheduled**. Others: turn on **Smart charging**
+Stop charging | Pod Home chargers: turn off **Smart charging**, then set **Basic charging mode** to **Off** (your schedule is saved and restored when you switch back to **Scheduled** or **Always on**). Others: turn off **Charging allowed** (blocks outside your schedule)
 Change the times of the schedule | Use the Pod Point or Pod Home app, as they cannot be changed here
 Add the charger to a dashboard | Select **Add to dashboard** on its page, or see the [examples](#dashboard-examples)
 
@@ -166,7 +167,7 @@ Basic charging mode | What a Pod Home charger does while smart charging is off.
 Chargers managed by Pod Home are controlled differently:
 
 * **Smart charging** on: Pod Point decide when to charge, so there are no fixed times to show.
-* **Smart charging** off: the **Basic charging mode** applies. `Scheduled` follows the schedule set in the Pod Point app, and `Always on` ignores it without changing it. It cannot be changed while smart charging is on.
+* **Smart charging** off: the **Basic charging mode** applies. `Scheduled` follows the schedule set in the Pod Point app, `Always on` ignores it without changing it, and `Off` blocks charging with a 00:00:00–00:00:01 schedule, saving your previous schedule and restoring it when you switch back to `Scheduled` or `Always on`. It cannot be changed while smart charging is on.
 * There is no **Charging allowed** switch, as the basic charging mode replaces it.
 * A **boost** charges for a set time in any mode, even if smart charging has paused the car. Stopping a boost early while smart charging is on goes back to smart charging, which may pause the car again.
 * `Always on` is not restored for you. Starting a boost with smart charging off, or turning smart charging off, leaves the charger on `Scheduled`, so select `Always on` again afterwards if you use it. There is an [example](#automation-examples) below.
@@ -202,7 +203,7 @@ Entity | Description
 `binary_sensor` (Cloud connection) | Whether the pod is connected to the cloud.
 `switch` (Charging allowed) | Enable/disable charging by disabling/enabling a schedule. Not available for Pod Home chargers. [3]
 `switch` (Smart charging) | Turn smart charging on or off. When off, Pod Home chargers use the basic charging mode, and others use 'Manual' charge mode.
-`select` (Basic charging mode) | Pod Home chargers only. Follow the schedule (`Scheduled`) or charge at any time (`Always on`) while smart charging is off.
+`select` (Basic charging mode) | Pod Home chargers only. Follow the schedule (`Scheduled`), charge at any time (`Always on`), or block charging (`Off`, which sets a 00:00:00–00:00:01 schedule and restores your previous schedule when switched back to `Scheduled` or `Always on`) while smart charging is off.
 `update` (Firmware update) | Shows the current firmware version for your device and alerts if an update is available.
 
 [1] Based on the energy provider and cost per kWh set in the Pod Point app.
@@ -270,7 +271,7 @@ mode | description
 Smart | Pod Home chargers: smart charging is on, and Pod Point decide when to charge. Others: charging follows your schedule, with start and end times randomly offset to protect the grid.
 Override | A boost is active, so your pod charges until it ends, whatever its schedule or smart charging says. Use it to charge outside your normal times without changing them.
 Manual | Your pod ignores its schedule, and charges whenever you plug in. On Pod Home chargers, this is the `Always on` basic charging mode with smart charging off.
-Scheduled | Pod Home chargers only. Smart charging is off and the basic charging mode is `Scheduled`, so your pod follows its schedule.
+Scheduled | Pod Home chargers only. Smart charging is off and the basic charging mode is `Scheduled` or `Off`, so your pod follows its schedule (or is blocked by it).
 
 ## Energy sensors
 
@@ -431,7 +432,7 @@ Version 4.0.0 has breaking changes. Most affect chargers managed by Pod Home, wh
 
 Change | Who it affects | Why
 ---|---|---
-The **Charging allowed** switch is replaced by the **Basic charging mode** selector | Pod Home chargers | These chargers have two modes, `Scheduled` and `Always on`, instead of a schedule which is switched on and off
+The **Charging allowed** switch is replaced by the **Basic charging mode** selector | Pod Home chargers | These chargers have `Scheduled`, `Always on` and `Off` basic modes instead of a schedule which is switched on and off
 **Charge mode** can be `Scheduled` | Pod Home chargers with smart charging off and no override | They previously showed `Manual`, even when following a schedule
 `firmware.serial_number` and the `uid` of each of the `charge_schedules` are no longer attributes | Everyone | They identify your charger, and any Home Assistant user could read them
 Some entities have clearer names | Everyone | Existing installs keep their entity IDs. New installs get [different ones](#entity-names)
@@ -453,7 +454,7 @@ The `.jpg` pod images are removed | Cards which use them | The `.png` images rep
     Before | After
     ---|---
     `switch.turn_on` | `select.select_option` with `option: always_on`
-    `switch.turn_off` | `select.select_option` with `option: scheduled`
+    `switch.turn_off` | `select.select_option` with `option: scheduled` (to follow your schedule) or `option: off` (to block charging with a 00:00:00–00:00:01 schedule and restore your previous schedule when switched back to `Scheduled` or `Always on`)
     Checking whether the switch is `on` | Check whether `binary_sensor.psl_xxxxxx_charging_available` is `on`
 
     ```yaml
@@ -601,6 +602,21 @@ sequence:
       entity_id: select.psl_xxxxxx_basic_charging_mode
     data:
       option: always_on
+```
+
+To block charging on a Pod Home charger (for example when you leave home or electricity prices are high), set `basic_charging_mode` to `off`. Your previous schedule is saved and restored when you switch back to `scheduled` or `always_on`:
+
+```yaml
+alias: Disable charging
+sequence:
+  - action: switch.turn_off
+    target:
+      entity_id: switch.psl_xxxxxx_smart_charging
+  - action: select.select_option
+    target:
+      entity_id: select.psl_xxxxxx_basic_charging_mode
+    data:
+      option: "off"
 ```
 
 ## Known limitations
