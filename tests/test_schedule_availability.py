@@ -564,9 +564,7 @@ def test_pod_without_a_time_zone_of_its_own_uses_home_assistants(name):
 def test_is_schedule_blocked():
     assert is_schedule_blocked(_make_daily_schedules("00:00:00", "00:00:01")) is True
     assert (
-        is_schedule_blocked(
-            _make_daily_schedules("00:00:00", "00:00:00", active=False)
-        )
+        is_schedule_blocked(_make_daily_schedules("00:00:00", "00:00:00", active=False))
         is False
     )
     assert is_schedule_blocked(_make_daily_schedules("00:30:00", "04:30:00")) is False
@@ -637,8 +635,18 @@ def test_serialize_and_deserialize_schedules():
 
     malformed = [
         "not-a-dict",
-        {"start_day": None, "end_day": 1, "start_time": "00:00:00", "end_time": "01:00:00"},
-        {"start_day": 1, "end_day": 8, "start_time": "00:00:00", "end_time": "01:00:00"},
+        {
+            "start_day": None,
+            "end_day": 1,
+            "start_time": "00:00:00",
+            "end_time": "01:00:00",
+        },
+        {
+            "start_day": 1,
+            "end_day": 8,
+            "start_time": "00:00:00",
+            "end_time": "01:00:00",
+        },
         {"start_day": 1, "end_day": 1, "start_time": "", "end_time": "01:00:00"},
         {"start_day": 1, "end_day": 1, "start_time": "00:00:00", "end_time": 123},
     ]
