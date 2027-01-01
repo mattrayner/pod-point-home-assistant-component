@@ -1,4 +1,4 @@
 # The newest Home Assistant. For the oldest supported one, install
 # requirements_test_minimum.txt instead: never both
 -r requirements_test_common.txt
-pytest-homeassistant>=2026.12.3
+pytest-homeassistant>=2026.12.4
