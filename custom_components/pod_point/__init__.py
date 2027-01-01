@@ -16,6 +16,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 from podpointclient.client import PodPointClient
 from podpointclient.pod import Pod
@@ -32,7 +33,12 @@ from .const import (
     PLATFORMS,
     STARTUP_MESSAGE,
 )
-from .coordinator import PodPointConfigEntry, PodPointDataUpdateCoordinator
+from .coordinator import (
+    SAVED_SCHEDULES_STORAGE_VERSION,
+    PodPointConfigEntry,
+    PodPointDataUpdateCoordinator,
+    saved_schedules_storage_key,
+)
 from .migration import async_migrate_devices, async_remove_from_entry
 from .services import async_register_services
 
@@ -260,6 +266,11 @@ def _async_pod_removed(
 async def async_remove_entry(hass: HomeAssistant, entry: PodPointConfigEntry) -> None:
     """Tidy up after an account, and let any others add the entities it shared."""
     hass.data.get(ABSENCES, {}).pop(entry.entry_id, None)
+    await Store(
+        hass,
+        SAVED_SCHEDULES_STORAGE_VERSION,
+        saved_schedules_storage_key(entry.entry_id),
+    ).async_remove()
     others = _other_loaded_entries(hass, entry)
     kept = {pod.ppid for other in others for pod in other.runtime_data.present_pods}
     for device in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id):

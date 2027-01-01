@@ -1,5 +1,6 @@
 """Test Pod Home chargers, from the coordinator through to their entities."""
 
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 
@@ -15,7 +16,13 @@ from podpointclient.smart_charging import SmartCharging
 import pytest
 from .ha import async_fire_time_changed
 
+from custom_components.pod_point.coordinator import saved_schedules_storage_key
 from custom_components.pod_point.diagnostics import async_get_config_entry_diagnostics
+from custom_components.pod_point.schedule import (
+    blocking_schedules,
+    deserialize_schedules,
+    serialize_schedules,
+)
 
 from .fixtures import POD_COMPLETE_FIXTURE
 from .test_quality import set_up
@@ -307,3 +314,243 @@ async def test_smart_charging_vehicle_preserved_until_two_nones(hass, pod_home):
     await coordinator.async_refresh()
     assert coordinator.data[0].smart_charging_status is None
     assert coordinator.data[0].vehicle is None
+
+
+@contextmanager
+def _schedule_api(initial):
+    state = {"schedules": list(initial), "gets": 0}
+
+    async def get_schedules(*_args, **_kwargs):
+        state["gets"] += 1
+        return state["schedules"]
+
+    async def set_schedules(_pod, schedules):
+        state["schedules"] = list(schedules)
+        return True
+
+    with patch(
+        f"{CLIENT}.async_get_manual_schedules", side_effect=get_schedules
+    ) as get_mock, patch(
+        f"{CLIENT}.async_set_schedules", side_effect=set_schedules
+    ) as set_mock:
+        yield state, get_mock, set_mock
+
+
+async def test_blocked_schedule_entities_agree(hass, pod_home):
+    with patch(
+        f"{CLIENT}.async_get_manual_schedules", return_value=blocking_schedules()
+    ):
+        await set_up(hass)
+
+    assert hass.states.get(SELECT).state == "off"
+    assert hass.states.get(AVAILABLE).state == "off"
+    assert hass.states.get("sensor.psl_123456_charge_schedule").state == "Blocked"
+
+
+async def test_off_saves_reloads_and_restores_schedule(hass, pod_home, hass_storage):
+    with _schedule_api(SCHEDULES) as (state, _get_mock, set_mock):
+        entry = await set_up(hass)
+        assert hass.states.get(SELECT).state == "scheduled"
+        assert entry.runtime_data.charges_loaded is True
+        gets_before = state["gets"]
+
+        await choose(hass, "off")
+
+        set_mock.assert_awaited_once()
+        assert set_mock.await_args.args[1] == blocking_schedules()
+        assert state["gets"] > gets_before
+        assert hass.states.get(SELECT).state == "off"
+        assert hass.states.get(AVAILABLE).state == "off"
+        assert hass.states.get("sensor.psl_123456_charge_schedule").state == "Blocked"
+
+        storage_key = saved_schedules_storage_key(entry.entry_id)
+        assert hass_storage[storage_key]["data"]["PSL-123456"] == serialize_schedules(
+            SCHEDULES
+        )
+
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        assert hass.states.get(SELECT).state == "off"
+
+        set_mock.reset_mock()
+        await choose(hass, "scheduled")
+
+        set_mock.assert_awaited_once()
+        assert set_mock.await_args.args[1] == deserialize_schedules(
+            serialize_schedules(SCHEDULES)
+        )
+        assert hass.states.get(SELECT).state == "scheduled"
+        assert hass_storage[storage_key]["data"] == {}
+        assert (
+            await entry.runtime_data.async_get_saved_schedules(
+                entry.runtime_data.data[0]
+            )
+            is None
+        )
+
+
+async def test_always_on_to_off_clears_override_and_blocks(hass, pod_home):
+    pod_home[1].return_value = ALWAYS_ON
+
+    async def clear_override(_pod):
+        pod_home[1].return_value = None
+        return True
+
+    with _schedule_api(SCHEDULES) as (_state, _get_mock, set_mock), patch(
+        f"{CLIENT}.async_set_basic_charge_mode_scheduled", side_effect=clear_override
+    ) as clear_mock:
+        await set_up(hass)
+        assert hass.states.get(SELECT).state == "always_on"
+
+        await choose(hass, "off")
+
+        clear_mock.assert_awaited_once()
+        set_mock.assert_awaited_once()
+        assert set_mock.await_args.args[1] == blocking_schedules()
+        assert hass.states.get(SELECT).state == "off"
+
+
+async def test_off_to_always_on_restores_schedule_and_sets_override(
+    hass, pod_home, hass_storage
+):
+    async def set_always_on(_pod):
+        pod_home[1].return_value = ALWAYS_ON
+        return True
+
+    with _schedule_api(SCHEDULES) as (_state, _get_mock, set_mock), patch(
+        f"{CLIENT}.async_set_basic_charge_mode_always_on", side_effect=set_always_on
+    ) as always_on_mock:
+        entry = await set_up(hass)
+        await choose(hass, "off")
+
+        set_mock.reset_mock()
+        await choose(hass, "always_on")
+
+        set_mock.assert_awaited_once()
+        assert set_mock.await_args.args[1] == deserialize_schedules(
+            serialize_schedules(SCHEDULES)
+        )
+        always_on_mock.assert_awaited_once()
+        assert hass_storage[saved_schedules_storage_key(entry.entry_id)]["data"] == {}
+        assert hass.states.get(SELECT).state == "always_on"
+
+
+async def test_all_inactive_schedule_round_trip(hass, pod_home, hass_storage):
+    inactive = [
+        Schedule(
+            uid=f"inactive-{day}",
+            start_day=day,
+            start_time="00:00:00",
+            end_day=day,
+            end_time="00:00:00",
+            status=ScheduleStatus(is_active=False),
+        )
+        for day in range(1, 8)
+    ]
+    with _schedule_api(inactive) as (_state, _get_mock, set_mock):
+        entry = await set_up(hass)
+        assert hass.states.get(SELECT).state == "scheduled"
+
+        await choose(hass, "off")
+        storage_key = saved_schedules_storage_key(entry.entry_id)
+        assert hass_storage[storage_key]["data"]["PSL-123456"] == serialize_schedules(
+            inactive
+        )
+        assert set_mock.await_args.args[1] == blocking_schedules()
+        assert hass.states.get(SELECT).state == "off"
+
+        set_mock.reset_mock()
+        await choose(hass, "scheduled")
+        set_mock.assert_awaited_once()
+        assert set_mock.await_args.args[1] == deserialize_schedules(
+            serialize_schedules(inactive)
+        )
+        assert hass_storage[storage_key]["data"] == {}
+        assert hass.states.get(SELECT).state == "scheduled"
+
+
+async def test_app_schedule_change_discards_stale_snapshot(
+    hass, pod_home, hass_storage
+):
+    with _schedule_api(SCHEDULES) as (state, _get_mock, set_mock), patch(
+        f"{CLIENT}.async_set_basic_charge_mode_scheduled", return_value=True
+    ) as scheduled_mock:
+        entry = await set_up(hass)
+        await choose(hass, "off")
+        storage_key = saved_schedules_storage_key(entry.entry_id)
+        assert "PSL-123456" in hass_storage[storage_key]["data"]
+
+        state["schedules"] = [
+            Schedule(
+                uid=f"app-{day}",
+                start_day=day,
+                start_time="01:00:00",
+                end_day=day,
+                end_time="05:00:00",
+                status=ScheduleStatus(is_active=True),
+            )
+            for day in range(1, 8)
+        ]
+        await entry.runtime_data.async_refresh()
+
+        set_mock.reset_mock()
+        await choose(hass, "scheduled")
+
+        set_mock.assert_not_awaited()
+        scheduled_mock.assert_awaited_once()
+        assert hass_storage[storage_key]["data"] == {}
+
+
+async def test_off_when_already_blocked_keeps_original_snapshot(
+    hass, pod_home, hass_storage
+):
+    with _schedule_api(SCHEDULES):
+        entry = await set_up(hass)
+        await choose(hass, "off")
+        storage_key = saved_schedules_storage_key(entry.entry_id)
+        expected = serialize_schedules(SCHEDULES)
+        assert hass_storage[storage_key]["data"]["PSL-123456"] == expected
+
+        await choose(hass, "off")
+        assert hass_storage[storage_key]["data"]["PSL-123456"] == expected
+
+
+async def test_schedule_rejected_preserves_snapshot_for_retry(
+    hass, pod_home, hass_storage
+):
+    with _schedule_api(SCHEDULES) as (_state, _get_mock, set_mock):
+        entry = await set_up(hass)
+        storage_key = saved_schedules_storage_key(entry.entry_id)
+
+        with patch(f"{CLIENT}.async_set_schedules", return_value=False):
+            with pytest.raises(HomeAssistantError) as error:
+                await choose(hass, "off")
+            assert error.value.translation_key == "schedule_rejected"
+
+        await choose(hass, "off")
+        expected = serialize_schedules(SCHEDULES)
+        assert hass_storage[storage_key]["data"]["PSL-123456"] == expected
+
+        with patch(f"{CLIENT}.async_set_schedules", return_value=False):
+            with pytest.raises(HomeAssistantError) as error:
+                await choose(hass, "scheduled")
+            assert error.value.translation_key == "schedule_rejected"
+        assert hass_storage[storage_key]["data"]["PSL-123456"] == expected
+
+        set_mock.reset_mock()
+        await choose(hass, "scheduled")
+        set_mock.assert_awaited_once()
+        assert set_mock.await_args.args[1] == deserialize_schedules(expected)
+        assert hass_storage[storage_key]["data"] == {}
+
+
+async def test_config_entry_remove_clears_saved_schedules_store(
+    hass, pod_home, hass_storage
+):
+    with _schedule_api(SCHEDULES):
+        entry = await set_up(hass)
+        await choose(hass, "off")
+        storage_key = saved_schedules_storage_key(entry.entry_id)
+        assert storage_key in hass_storage
+
+        assert await hass.config_entries.async_remove(entry.entry_id)
+        assert storage_key not in hass_storage
